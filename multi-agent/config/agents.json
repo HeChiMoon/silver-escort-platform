@@ -1,0 +1,182 @@
+{
+    "schema_version":  "2.0",
+    "project_name":  "慢病居家随访与 FHIR R4 互操作平台",
+    "workspace":  ".",
+    "multi_agent_dir":  "multi-agent",
+    "external_docs_mode":  "https",
+    "wiki_url":  "https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Home",
+    "external_docs_url":  "https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Rules-Guide",
+    "code_notes_url":  "https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Code-Notes",
+    "domain_focus":  "HL7 FHIR R4互操作规范、Spring Boot 3与MySQL/Redis后端架构、Vue 3前端、微信小程序个人主体合规与慢病随访业务",
+    "protected_dirs":  [
+                           "docs/readonly-standards"
+                       ],
+    "large_file_allowlist":  [
+
+                             ],
+    "records_policy":  {
+                           "directory":  "multi-agent/records",
+                           "disallow_records_readme":  true,
+                           "reviewer_may_write_records":  false,
+                           "orchestrator_saves_review_output":  true,
+                           "naming_pattern":  "TASK-YYYYMMDD-序号-类型.md"
+                       },
+    "secrets_policy":  {
+                           "allow_secrets_in_repo":  false,
+                           "allow_local_user_paths":  false,
+                           "deepseek_dpapi_path":  "%LOCALAPPDATA%\\Codex\\deepseek-review.json",
+                           "grok_cli_fallback":  "%USERPROFILE%\\.grok\\bin\\grok.exe",
+                           "codex_config_source":  "local codex-cli (~/.codex/config.toml)"
+                       },
+    "automation_policy":  {
+                              "single_source_rules":  true,
+                              "disallow_duplicate_gemini_md":  true,
+                              "native_antigravity_rules_path":  ".agents/rules/multi-agent-architecture.md",
+                              "external_side_effects_require_confirmation":  true,
+                              "schedule_draft_only":  true,
+                              "max_rework_rounds":  3,
+                              "url_only_comments_enforced":  true,
+                              "large_source_warn_bytes":  20480,
+                              "hooks_enabled":  true
+                          },
+    "execution_routing":  {
+                              "orchestrator_direct_max_files":  2,
+                              "orchestrator_direct_max_lines":  30,
+                              "sol_default_reasoning_effort":  "medium",
+                              "astra_triggers":  [
+                                                     "cross-service-or-end-to-end-debugging",
+                                                     "unknown-root-cause-causal-chain",
+                                                     "security-auth-data-migration-or-concurrency-locks",
+                                                     "multi-module-global-invariant-refactor",
+                                                     "sol-failed-2-consecutive-rounds"
+                                                 ],
+                              "future_upgrade_candidate":  "gpt-6.3-astra (requires Codex CLI \u003e= 0.177.1)"
+                          },
+    "review_policy":  {
+                          "l1_default_model":  "deepseek-flash",
+                          "l1_read_only_tier":  "tier-0-http-zero-write",
+                          "l2_escalation_triggers":  [
+                                                         "auth-or-data-isolation",
+                                                         "secrets-or-external-download-limits",
+                                                         "concurrency-or-async-state-machine",
+                                                         "cross-service-interface-gte-2",
+                                                         "diff-gte-300-logic-lines",
+                                                         "astra-high-difficulty-output",
+                                                         "rework-round-2-not-converged"
+                                                     ],
+                          "l2_second_reviewers":  [
+                                                      "deepseek-v4-pro",
+                                                      "codex-exec-read-only",
+                                                      "gemini-4-neon-read-only"
+                                                  ],
+                          "forbid_self_review":  true,
+                          "debias_symptoms_only":  true,
+                          "dual_review_synthesis":  "both-flag-must-fix; single-flag-verify-concrete-evidence-first"
+                      },
+    "prove_it_policy":  {
+                            "handoff_fields":  [
+                                                   "what-changed",
+                                                   "tests-and-gates-output",
+                                                   "runtime-or-visual-check",
+                                                   "unverified-items-and-why"
+                                               ],
+                            "second_recurrence_ladder":  [
+                                                             "tier-1-eliminate-structurally",
+                                                             "tier-2-automated-gate-with-mutation-test",
+                                                             "tier-3-visual-or-output-check",
+                                                             "tier-4-agents-md-rule"
+                                                         ],
+                            "banned_junk_tests":  [
+                                                      "pretend-tests",
+                                                      "tautological-self-copy-tests",
+                                                      "brittle-implementation-detail-tests"
+                                                  ]
+                        },
+    "search_policy":  {
+                          "autonomous_by_default":  true,
+                          "single_topic_slicing":  true,
+                          "forbid_local_repo_read":  true,
+                          "windows_read_only_mode":  "--permission-mode plan --no-memory --no-subagents + post-run git status (do NOT pass --sandbox read-only on Windows)",
+                          "approval_required_triggers":  [
+                                                             "登录、付费、发邮件或消息、写入外部表格/文档/数据库、对外发布、git push/PR、Wiki 推送或云端部署等项目外副作用",
+                                                             "涉及 API Key、Token、账号邮箱、本机用户路径或可识别真实用户隐私的外发",
+                                                             "改写项目基线或将未核实检索结论直接写入正式需求/交付物",
+                                                             "删除正式交付物、受保护只读原件或唯一审查证据",
+                                                             "用户在当前任务中明确要求先审批再执行"
+                                                         ]
+                      },
+    "agents":  [
+                   {
+                       "id":  "orchestrator-gemini-4-neon",
+                       "role":  "orchestrator",
+                       "display_name":  "Gemini 4 Neon",
+                       "model":  "gemini-4-neon",
+                       "runtime":  "antigravity-native",
+                       "context_limit":  "512K in Antigravity (1M API)",
+                       "cost_notes":  "$3/$15 per 1M (thinking billed as output, no free tier)",
+                       "requires_local_api_key":  false,
+                       "external_doc_url":  "https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Rules-Guide",
+                       "permissions":  [
+                                           "orchestrate",
+                                           "plan",
+                                           "dispatch",
+                                           "save-review-records",
+                                           "decide-rework",
+                                           "micro-edits-le-2-files",
+                                           "l2-cross-vendor-read-only-review"
+                                       ]
+                   },
+                   {
+                       "id":  "executor-codex-gpt-6.2",
+                       "role":  "executor",
+                       "display_name":  "OpenAI GPT-6.2 Sol / Astra",
+                       "default_model":  "gpt-6.2-sol",
+                       "high_difficulty_model":  "gpt-6.2-astra",
+                       "min_cli_version":  "0.166.0",
+                       "runtime":  "codex-cli",
+                       "read_only_tier":  "tier-1-os-sandbox-when-read-only",
+                       "wrapper_script":  ".agents/scripts/codex-exec.ps1",
+                       "subagent_file":  ".agents/agents/executor-codex.md",
+                       "external_doc_url":  "https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Code-Notes#codex-exec",
+                       "permissions":  [
+                                           "scoped-workspace-write",
+                                           "run-verification",
+                                           "write-execution-record"
+                                       ]
+                   },
+                   {
+                       "id":  "reviewer-deepseek-flash-1214",
+                       "role":  "reviewer",
+                       "display_name":  "DeepSeek-V4.1-Flash-1214",
+                       "model":  "deepseek-flash",
+                       "l2_model":  "deepseek-v4-pro",
+                       "context_limit":  "1M",
+                       "runtime":  "deepseek-http-dpapi",
+                       "read_only_tier":  "tier-0-http-zero-write",
+                       "wrapper_script":  ".agents/scripts/deepseek-review.ps1",
+                       "subagent_file":  ".agents/agents/reviewer-deepseek.md",
+                       "external_doc_url":  "https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Code-Notes#deepseek-review",
+                       "permissions":  [
+                                           "strict-read-only",
+                                           "no-file-write",
+                                           "no-records-write"
+                                       ]
+                   },
+                   {
+                       "id":  "search-grok-4.7",
+                       "role":  "search",
+                       "display_name":  "Grok 4.7",
+                       "model":  "grok-4.7",
+                       "context_limit":  "500K (2x price cliff at \u003e=200K)",
+                       "runtime":  "grok-cli",
+                       "read_only_tier":  "tier-2-plan-mode-plus-git-status",
+                       "wrapper_script":  ".agents/scripts/grok-search.ps1",
+                       "subagent_file":  ".agents/agents/search-grok.md",
+                       "external_doc_url":  "https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Code-Notes#grok-search",
+                       "permissions":  [
+                                           "autonomous-read-only-search",
+                                           "write-search-records-only"
+                                       ]
+                   }
+               ]
+}
