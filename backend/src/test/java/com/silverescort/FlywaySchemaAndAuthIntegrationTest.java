@@ -257,7 +257,7 @@ class FlywaySchemaAndAuthIntegrationTest {
                 .andExpect(jsonPath("$.data.userId").value(userId))
                 .andExpect(jsonPath("$.data.username").value(username));
 
-        mockMvc.perform(get("/api/v1/orders/1/stream").param("token", token))
+        mockMvc.perform(get("/api/v1/orders/999999/stream").param("token", token))
                 .andExpect(status().isNotFound());
 
         mockMvc.perform(get("/api/v1/files/private-photo.jpg").param("token", token))

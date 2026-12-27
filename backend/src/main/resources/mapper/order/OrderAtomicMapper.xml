@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.silverescort.order.mapper.OrderAtomicMapper">
+
+    <update id="grabOrderAtomically">
+        UPDATE escort_orders
+        SET escort_user_id = #{escortUserId},
+            status = 'ACCEPTED',
+            accepted_at = #{acceptedAt},
+            version = version + 1,
+            updated_at = #{acceptedAt}
+        WHERE id = #{orderId}
+          AND status = 'PENDING'
+          AND escort_user_id IS NULL
+          AND version = #{expectedVersion}
+    </update>
+
+    <update id="incrementEscortCompletedOrders">
+        UPDATE escort_profiles
+        SET completed_orders = completed_orders + 1,
+            updated_at = #{updatedAt}
+        WHERE user_id = #{escortUserId}
+    </update>
+
+    <select id="lockEscortProfileForUpdate" resultType="com.silverescort.domain.entity.EscortProfileEntity">
+        SELECT id,
+               user_id,
+               real_name,
+               id_card_masked,
+               certificate_no,
+               certificate_photo_url,
+               service_area,
+               audit_status,
+               audit_remark,
+               audited_by,
+               audited_at,
+               completed_orders,
+               rating_avg,
+               rating_count,
+               created_at,
+               updated_at
+        FROM escort_profiles
+        WHERE user_id = #{escortUserId}
+        FOR UPDATE
+    </select>
+
+    <update id="updateEscortRatingAtomically">
+        UPDATE escort_profiles
+        SET rating_avg = #{ratingAvg},
+            rating_count = #{ratingCount},
+            updated_at = #{updatedAt}
+        WHERE user_id = #{escortUserId}
+          AND rating_count = #{expectedRatingCount}
+    </update>
+
+</mapper>
