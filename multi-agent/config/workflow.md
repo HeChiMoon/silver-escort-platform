@@ -1,6 +1,6 @@
 # 端到端协作工作流（workflow.md）
 
-权威总册：`https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Rules-Guide`
+权威总册：`https://github.com/HeChiMoon/silver-escort-platform/wiki/Rules-Guide`
 
 ## 1. 标准任务闭环
 
@@ -17,4 +17,4 @@
 - `/swarm`：文件边界互斥并行攻坚与 Author ↔ Verifier 协作。
 - `/goal`：长任务闭环，绑定确定验收命令、分级复审与 3 轮熔断。
 - `/schedule`：仅用于月度 `checkup`（近 30 天扩展命中与上下文预算只读体检，确认后可逆移入 `.checkup-trash/<date>/`）与 `tidy`（`AGENTS.md ≤ 100 行`、收拢业务规则、清理死代码与核查 > 20 KB 源码 `warnings`）只读草稿。
-- `/learn`：沉淀经验并优先回流外部文档 `https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Rules-Guide`。
+- `/learn`：沉淀经验并优先回流外部文档 `https://github.com/HeChiMoon/silver-escort-platform/wiki/Rules-Guide`。

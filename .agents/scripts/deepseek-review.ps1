@@ -1,4 +1,4 @@
-# Docs: https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Code-Notes#deepseek-review
+# Docs: https://github.com/HeChiMoon/silver-escort-platform/wiki/Code-Notes#deepseek-review
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)]

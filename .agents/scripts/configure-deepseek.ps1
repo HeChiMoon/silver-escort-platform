@@ -1,4 +1,4 @@
-# Docs: https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Code-Notes#configure-deepseek
+# Docs: https://github.com/HeChiMoon/silver-escort-platform/wiki/Code-Notes#configure-deepseek
 [CmdletBinding()]
 param()
 

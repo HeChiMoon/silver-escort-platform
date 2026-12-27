@@ -1,44 +1,37 @@
-# ADR-001：系统定位、技术选型与 MVP 范围决策记录
+# ADR-001：透明可信「银发陪诊」履约追踪与医疗物件存证平台架构决策
 
-> 日期：2026-12-26  
-> 来源：8 轮 `/grill-me` 压力测试收敛结论
+> 日期：2026-12-27  
+> 项目代号：`silver-escort-platform`
 
-## 1. 核心目标与受众定位
+## 1. 核心目标与民生痛点定位
 
-- **核心目标**：求职/实习高含金量技术作品集（瞄准**医疗信息化 / 数字健康研发**岗），并与医学信息工程本科毕设高度协同。
-- **产品主线**：慢病居家随访与 HL7 FHIR R4 数据互操作平台，兼容**高血压 / 糖尿病 / 膝骨关节炎**三类慢病场景。
-- **合规红线**：个人主体微信小程序严格定位于“个人健康记录与家庭随访管理工具”（非诊疗类目），严禁出现医学诊断、开药或疗效承诺表述。
+- **解决的真实民生痛点**：针对杭州等老龄化程度高的大城市独居/高龄老人就医场景，破解“异地子女看不到就诊进度”“陪诊员资质鱼龙混杂与中途加价”“医保卡、身份证、病理切片等重要医疗物件交给陌生人易丢失扯皮”三大非临床信息化痛点。
+- **零深医学壁垒 & 合规红线**：系统专注就诊流程透明协助、履约监控与物件交接存证，不提供医学诊断、处方建议或代挂号黄牛服务。
+- **求职与工程目标**：面向 Java 后端 / 医疗信息化 / 医院信息科求职与本科毕设，突出易掌控、高含金量的经典工程能力（状态机、乐观锁并发抢单、一次性交接码防并发、SHA-256 防篡改存证链、SSE + 增量拉取多端兼容、操作审计与幂等）。
 
-## 2. 技术选型与载体分工（Boring Tech 优先）
+## 2. 技术选型与多端统一接口策略
 
 | 模块 | 目录 | 技术栈 | 核心职责 |
 |---|---|---|---|
-| **独立后端** | `backend/` | Java 21 + Spring Boot 3 + MySQL 8 + Redis 7 + Flyway + SpringDoc OpenAPI 3 | 认证鉴权（JWT + 微信 `code2Session` + RBAC）、家庭绑定数据隔离、操作审计日志、**HL7 FHIR R4 映射与校验引擎**（`Patient`/`Observation`/`QuestionnaireResponse`/`CarePlan`/`Bundle`）、**可配置临床风险分层规则引擎**、定时随访任务调度、接口幂等、轻量 LLM SSE 流式摘要与降级 |
-| **医护随访台** | `web-console/` | Vue 3 + TypeScript + Vite | 高危患者队列、异常预警处置闭环、随访计划编排、FHIR R4 Bundle 导入/导出与结构校验面板、AI 随访摘要 SSE 流式生成、审计日志 |
-| **患者/家属端** | `miniprogram/` | 个人主体微信小程序（原生） | 适老化建档、血压/血糖/疼痛指标打卡、6.26 量表筛查、每日随访打卡、扫码绑定家属与预警同步、纯文字慢病科普问答 |
-| **基础设施** | 根目录 | `docker-compose.yml`（MySQL 8.0 + Redis 7.4） | 本地零成本一键拉起开发与演示环境（默认 `127.0.0.1:3307` 规避本机 3306 冲突） |
+| **统一后端** | `backend/` | Java 21 + Spring Boot 3.4 + **MyBatis-Plus / MyBatis** + MySQL 8 + Flyway + Spring Security (JWT) + SSE + SpringDoc OpenAPI 3 | 统一 `/api/v1/**` REST API（账号密码登录 + 微信 `code2Session` 登录签发同构 JWT）、三角色 RBAC 与数据隔离防越权、陪诊员资质审核与拉黑、乐观锁防并发抢单、强契约履约状态机、重要物件双确认 + `SHA-256` 防篡改存证链、透明增项二次确认、定时异常巡检、图片上传与审计幂等 |
+| **平台管理台** | `admin-web/` | Vue 3 + TypeScript + Vite + Element Plus | 陪诊员资质审核与黑名单、全局订单与超时告警监控、物件交接 `SHA-256` 一键验链面板、纠纷仲裁与杭州三甲样本数据演示 |
+| **移动端双端** | `client-uniapp/` | **uni-app（Vue 3 + Vite）** | 一套代码同时编译 **H5 手机端（免备案浏览器演示）** 与 **微信小程序**；覆盖家属端（下单、SSE/增量实时盯进度、扫码/输码确认物件、审批增项、评价）与陪诊员端（抢单大厅、到院签到、节点拍照打卡、物件收还登记） |
+| **基础设施** | 根目录 | `docker-compose.yml`（MySQL 8.0 + Redis 7.4） | 本地 `127.0.0.1:3307` 与 `6379` 一键拉起；测试环境使用 H2 `MODE=MySQL` + Flyway 离线可跑通 |
 
-## 3. 明确不做（坚决剔除的高阻力低收益项）
+## 3. 核心数据模型（9 张 Flyway 迁移表 + 审计/幂等）
 
-1. 彻底放弃摄像头拍照姿态识别（BodyPosture / 关键点角度启发式）。
-2. 彻底放弃同步串行 ASR + LLM + TTS 语音长链路（规避超时雪崩）。
-3. 放弃微信云开发零散云函数，统一由规范 Spring Boot 3 REST API 承接。
-4. 现阶段不采购公网服务器、域名或云托管；待个人小程序备案通过后再择机选微信云托管或学生机。
+1. `users`：账号、密码哈希、微信 OpenID、显示名、角色（`FAMILY`/`ESCORT`/`ADMIN`）、启用状态
+2. `escort_profiles`：陪诊员实名、脱敏证件号、资质证书编号/照片、审核状态（`PENDING`/`APPROVED`/`REJECTED`/`BLACKLISTED`）、服务单数、评分
+3. `elder_profiles`：老人照护档案（姓名、年龄、脱敏手机号、紧急联系人、非医学照护标签如轮椅/听力/方言）
+4. `escort_orders`：陪诊订单主表（医院与院区、套餐类型、预约时间、基础金额 `DECIMAL(10,2)`、增项总额、总金额、状态机、乐观锁 `version`、评分与评价）
+5. `order_milestones`：履约节点时间轴（`ARRIVED`/`ELDER_MET`/`REGISTERED`/`EXAM_ASSIST`/`PHARMACY_DONE`/`ESCORT_FINISHED`、时间戳、照片 URL、照片 `SHA-256`、备注）
+6. `custody_items`：重要物件托管表（`MEDICAL_INSURANCE_CARD`/`ID_CARD`/`MEDICAL_RECORD`/`PATHOLOGY_SLIDE`/`IMAGING_FILM`、状态 `PENDING_HANDOVER`/`IN_CUSTODY`/`RETURNED`、一次性交接核销码、归还核销码、版本号 `version`）
+7. `custody_chain_logs`：**防篡改存证链**（`order_id`、`item_id`、`seq_no`、`action`、`actor_user_id`、`photo_sha256`、`prev_hash`、`current_hash`、`created_at`）
+8. `order_extra_charges`：增项/超时费用申请（原因、金额、状态 `PENDING`/`APPROVED`/`REJECTED`、审批人、时间）
+9. `order_alerts`（超时/停滞/未还物件异常告警）+ `audit_logs` + `idempotency_records`
 
-## 4. 需维护的外部凭据与运维清单
+## 4. 三阶段里程碑与 Swarm 互斥切片
 
-- **开发期（¥0）**：仅可选配置 1 个环境变量 `DASHSCOPE_API_KEY`（未配置时 AI 摘要自动降级为确定性规则模板，不影响全部核心业务运行）。
-- **真机上线期**：个人主体新备案小程序的 `WECHAT_APPID` / `WECHAT_APPSECRET`（免费备案）及后续托管服务。
-
-## 5. 四阶段 MVP 里程碑与 Swarm 互斥切片规划
-
-- **阶段 0（已完成）**：Monorepo 骨架、`docker-compose.yml`、多智能体 v2.0 与 `verify-gates.py` 门禁初始化。
-- **阶段 1（后端硬实力）**：Flyway 数据模型 + JWT/RBAC/审计 + HL7 FHIR R4 映射/校验 + 临床风险规则引擎 + 随访工单状态机 + JUnit 5 单元测试（含 `prove-it` 变异测试）。
-- **阶段 2（轻量 AI + Vue 3 医护台）**：SSE 流式随访摘要与降级 + Vue 3 医护队列、预警处置、FHIR 导入导出校验台。
-- **阶段 3（个人小程序患者/家属端）**：按需移植适老化页面与扫码绑定，对接后端 REST API 跑通双端全链路联调与演示脚本。
-
-**Swarm 并行所有权切片**：
-- `Slice-Backend`：`backend/**`
-- `Slice-Web`：`web-console/**`
-- `Slice-MiniProgram`：`miniprogram/**`
-- 主控独占共享契约：`docker-compose.yml`、`.env.example`、`docs/architecture-decisions.md`、`AGENTS.md`、`.gitignore`、`multi-agent/config/**`
+- **阶段 1（后端核心 + 单测 + L1/L2 双审）**：`backend/**` 完整实现 6 大模块、Flyway 迁移、MyBatis-Plus/XML、SSE + 增量拉取、文件上传、定时巡检、JUnit 5 单测与变异验证。
+- **阶段 2（Vue 3 管理台 + uni-app 双端演示）**：`admin-web/**` 与 `client-uniapp/**` 并行开发并接入统一后端，内置杭州演示数据（浙一/浙二/邵逸夫/省人医样本）。
+- **阶段 3（全链路联调 + 演示与面试讲稿）**：联调验收与面试深挖 Q&A 文档沉淀。

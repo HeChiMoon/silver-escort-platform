@@ -1,12 +1,12 @@
 services:
   mysql:
     image: mysql:8.0
-    container_name: ccf-mysql
+    container_name: sep-mysql
     restart: unless-stopped
     environment:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-change_me_local_root_pwd}
-      MYSQL_DATABASE: ${MYSQL_DATABASE:-chronic_care_fhir}
-      MYSQL_USER: ${MYSQL_USER:-chronic_care}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-silver_escort}
+      MYSQL_USER: ${MYSQL_USER:-silver_escort}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD:-change_me_local_app_pwd}
       TZ: Asia/Shanghai
     ports:
@@ -15,7 +15,7 @@ services:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
     volumes:
-      - ccf_mysql_data:/var/lib/mysql
+      - sep_mysql_data:/var/lib/mysql
     healthcheck:
       test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
       interval: 10s
@@ -24,12 +24,12 @@ services:
 
   redis:
     image: redis:7.4-alpine
-    container_name: ccf-redis
+    container_name: sep-redis
     restart: unless-stopped
     ports:
       - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     volumes:
-      - ccf_redis_data:/data
+      - sep_redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -37,5 +37,5 @@ services:
       retries: 10
 
 volumes:
-  ccf_mysql_data:
-  ccf_redis_data:
+  sep_mysql_data:
+  sep_redis_data:

@@ -18,14 +18,17 @@ AccessKey.csv
 
 # Java / Maven
 backend/target/
+backend/uploads/
 *.class
 *.jar
 *.war
 *.log
 
-# Node / Vue / MiniProgram
+# Node / Vue / uni-app
 node_modules/
-web-console/dist/
+admin-web/dist/
+client-uniapp/dist/
+client-uniapp/unpackage/
 .npm-cache/
 
 # Python / Multi-agent ephemeral records

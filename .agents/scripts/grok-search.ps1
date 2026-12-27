@@ -1,4 +1,4 @@
-﻿# Docs: https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Code-Notes#grok-search
+﻿# Docs: https://github.com/HeChiMoon/silver-escort-platform/wiki/Code-Notes#grok-search
 [CmdletBinding()]
 param(
     [string]$Query,

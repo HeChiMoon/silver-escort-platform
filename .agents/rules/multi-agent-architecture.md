@@ -5,7 +5,7 @@ alwaysApply: true
 
 # 多 agent 与自动化架构（Antigravity 原生）
 
-固定工作区为当前仓库根目录；详细配置见 `multi-agent/config/`，权威规则主源为 `https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Rules-Guide`（代码说明见 `https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Code-Notes`）。
+固定工作区为当前仓库根目录；详细配置见 `multi-agent/config/`，权威规则主源为 `https://github.com/HeChiMoon/silver-escort-platform/wiki/Rules-Guide`（代码说明见 `https://github.com/HeChiMoon/silver-escort-platform/wiki/Code-Notes`）。
 
 - 主控：Antigravity 原生 `Gemini 4 Neon`（`gemini-4-neon`，512K 上限、思考输出 `$15/1M`），总控拆单、≤ 1–2 文件微改、保存审查意见至 `multi-agent/records/`，无需配置本机 `GEMINI_API_KEY`。
 - 执行：OpenAI GPT-6.2（默认 `gpt-6.2-sol`，高难度 `-HighDifficulty` 切 `gpt-6.2-astra`，经 Codex CLI `≥ 0.166.0` 与 `.agents/scripts/codex-exec.ps1`），仅改分配范围，附 `prove-it` 4 行收据，不得自行宣称审查通过。

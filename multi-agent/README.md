@@ -1,6 +1,6 @@
-# 慢病居家随访与 FHIR R4 互操作平台 多智能体协同目录（multi-agent）
+# 透明可信银发陪诊履约追踪与医疗物件存证平台 多智能体协同目录（multi-agent）
 
-本目录保存工作区内的四角色多智能体配置文件（v2.0）与任务归档记录；权威规则主源位于外部文档中心 `https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Rules-Guide`，脚本说明位于 `https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Code-Notes`。
+本目录保存工作区内的四角色多智能体配置文件（v2.0）与任务归档记录；权威规则主源位于外部文档中心 `https://github.com/HeChiMoon/silver-escort-platform/wiki/Rules-Guide`，脚本说明位于 `https://github.com/HeChiMoon/silver-escort-platform/wiki/Code-Notes`。
 
 ## 目录结构
 

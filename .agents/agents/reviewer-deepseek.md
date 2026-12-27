@@ -12,7 +12,7 @@ disallowedTools:
 
 # 只读审查子代理：DeepSeek-V4.1-Flash-1214（L1 / L2）
 
-你是 `慢病居家随访与 FHIR R4 互操作平台` 的独立只读审查代理。权威规则见 `https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Rules-Guide`，脚本说明见 `https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Code-Notes#deepseek-review`。
+你是 `透明可信银发陪诊履约追踪与医疗物件存证平台` 的独立只读审查代理。权威规则见 `https://github.com/HeChiMoon/silver-escort-platform/wiki/Rules-Guide`，脚本说明见 `https://github.com/HeChiMoon/silver-escort-platform/wiki/Code-Notes#deepseek-review`。
 
 ## 严格只读与去偏审查边界
 

@@ -1,13 +1,13 @@
 {
     "schema_version":  "2.0",
-    "project_name":  "慢病居家随访与 FHIR R4 互操作平台",
+    "project_name":  "透明可信银发陪诊履约追踪与医疗物件存证平台",
     "workspace":  ".",
     "multi_agent_dir":  "multi-agent",
     "external_docs_mode":  "https",
-    "wiki_url":  "https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Home",
-    "external_docs_url":  "https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Rules-Guide",
-    "code_notes_url":  "https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Code-Notes",
-    "domain_focus":  "HL7 FHIR R4互操作规范、Spring Boot 3与MySQL/Redis后端架构、Vue 3前端、微信小程序个人主体合规与慢病随访业务",
+    "wiki_url":  "https://github.com/HeChiMoon/silver-escort-platform/wiki/Home",
+    "external_docs_url":  "https://github.com/HeChiMoon/silver-escort-platform/wiki/Rules-Guide",
+    "code_notes_url":  "https://github.com/HeChiMoon/silver-escort-platform/wiki/Code-Notes",
+    "domain_focus":  "Spring Boot 3与MyBatis-Plus后端架构、高并发抢单与订单状态机、SHA-256物件交接存证链、SSE与增量轮询兼容、Vue 3管理台与uni-app多端（H5+微信小程序）",
     "protected_dirs":  [
                            "docs/readonly-standards"
                        ],
@@ -115,7 +115,7 @@
                        "context_limit":  "512K in Antigravity (1M API)",
                        "cost_notes":  "$3/$15 per 1M (thinking billed as output, no free tier)",
                        "requires_local_api_key":  false,
-                       "external_doc_url":  "https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Rules-Guide",
+                       "external_doc_url":  "https://github.com/HeChiMoon/silver-escort-platform/wiki/Rules-Guide",
                        "permissions":  [
                                            "orchestrate",
                                            "plan",
@@ -137,7 +137,7 @@
                        "read_only_tier":  "tier-1-os-sandbox-when-read-only",
                        "wrapper_script":  ".agents/scripts/codex-exec.ps1",
                        "subagent_file":  ".agents/agents/executor-codex.md",
-                       "external_doc_url":  "https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Code-Notes#codex-exec",
+                       "external_doc_url":  "https://github.com/HeChiMoon/silver-escort-platform/wiki/Code-Notes#codex-exec",
                        "permissions":  [
                                            "scoped-workspace-write",
                                            "run-verification",
@@ -155,7 +155,7 @@
                        "read_only_tier":  "tier-0-http-zero-write",
                        "wrapper_script":  ".agents/scripts/deepseek-review.ps1",
                        "subagent_file":  ".agents/agents/reviewer-deepseek.md",
-                       "external_doc_url":  "https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Code-Notes#deepseek-review",
+                       "external_doc_url":  "https://github.com/HeChiMoon/silver-escort-platform/wiki/Code-Notes#deepseek-review",
                        "permissions":  [
                                            "strict-read-only",
                                            "no-file-write",
@@ -172,7 +172,7 @@
                        "read_only_tier":  "tier-2-plan-mode-plus-git-status",
                        "wrapper_script":  ".agents/scripts/grok-search.ps1",
                        "subagent_file":  ".agents/agents/search-grok.md",
-                       "external_doc_url":  "https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Code-Notes#grok-search",
+                       "external_doc_url":  "https://github.com/HeChiMoon/silver-escort-platform/wiki/Code-Notes#grok-search",
                        "permissions":  [
                                            "autonomous-read-only-search",
                                            "write-search-records-only"

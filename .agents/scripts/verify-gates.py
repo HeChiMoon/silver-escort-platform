@@ -1,4 +1,4 @@
-# Docs: https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Code-Notes#verify-gates
+# Docs: https://github.com/HeChiMoon/silver-escort-platform/wiki/Code-Notes#verify-gates
 import argparse
 import ast
 import io

@@ -1,4 +1,4 @@
-﻿# Docs: https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Code-Notes#codex-exec
+﻿# Docs: https://github.com/HeChiMoon/silver-escort-platform/wiki/Code-Notes#codex-exec
 [CmdletBinding()]
 param(
     [string]$Prompt,

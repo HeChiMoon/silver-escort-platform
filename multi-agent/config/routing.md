@@ -1,6 +1,6 @@
 # 任务路由、模型能力短表与分级双审规则（routing.md）
 
-> 按需读取（不常驻膨胀上下文）；权威总册：`https://github.com/HeChiMoon/chronic-care-fhir-platform/wiki/Rules-Guide`
+> 按需读取（不常驻膨胀上下文）；权威总册：`https://github.com/HeChiMoon/silver-escort-platform/wiki/Rules-Guide`
 
 ## 1. 四角色能力与边界短表
 
