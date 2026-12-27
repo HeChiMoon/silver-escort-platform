@@ -33,7 +33,7 @@ public class FileStorageController {
 
     @GetMapping("/{fileName}")
     public ResponseEntity<byte[]> download(@PathVariable String fileName) {
-        FileStorageService.StoredFile stored = fileStorageService.loadFile(fileName);
+        FileStorageService.StoredFile stored = fileStorageService.loadFile(fileName, SecurityUtils.currentUser());
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(stored.contentType()))
                 .header("X-Content-Type-Options", "nosniff")

@@ -1,12 +1,15 @@
 package com.silverescort.charge.mapper;
 
 import com.silverescort.domain.enums.ExtraChargeStatus;
+import com.silverescort.domain.enums.OrderStatus;
 import org.apache.ibatis.annotations.Param;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 public interface ExtraChargeAtomicMapper {
+
+    OrderStatus lockOrderForExtraCharge(@Param("orderId") Long orderId);
 
     int reviewChargeAtomically(
             @Param("chargeId") Long chargeId,

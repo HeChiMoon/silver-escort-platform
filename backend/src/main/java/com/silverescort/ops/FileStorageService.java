@@ -1,11 +1,19 @@
 package com.silverescort.ops;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.silverescort.auth.AuthUser;
+import com.silverescort.auth.OrderAccessHelper;
 import com.silverescort.common.BizException;
 import com.silverescort.common.ErrorCode;
 import com.silverescort.common.HashUtils;
 import com.silverescort.common.config.AppProperties;
+import com.silverescort.domain.entity.AuditLogEntity;
+import com.silverescort.domain.entity.EscortProfileEntity;
+import com.silverescort.domain.enums.UserRole;
+import com.silverescort.domain.mapper.AuditLogMapper;
+import com.silverescort.domain.mapper.EscortProfileMapper;
 import com.silverescort.ops.dto.FileUploadResponse;
+import com.silverescort.ops.mapper.OpsPatrolMapper;
 import com.silverescort.spi.AuditLogWriter;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -13,6 +21,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
@@ -27,10 +36,25 @@ public class FileStorageService {
 
     private final AppProperties appProperties;
     private final AuditLogWriter auditLogWriter;
+    private final AuditLogMapper auditLogMapper;
+    private final EscortProfileMapper escortProfileMapper;
+    private final OpsPatrolMapper opsPatrolMapper;
+    private final OrderAccessHelper orderAccessHelper;
 
-    public FileStorageService(AppProperties appProperties, AuditLogWriter auditLogWriter) {
+    public FileStorageService(
+            AppProperties appProperties,
+            AuditLogWriter auditLogWriter,
+            AuditLogMapper auditLogMapper,
+            EscortProfileMapper escortProfileMapper,
+            OpsPatrolMapper opsPatrolMapper,
+            OrderAccessHelper orderAccessHelper
+    ) {
         this.appProperties = appProperties;
         this.auditLogWriter = auditLogWriter;
+        this.auditLogMapper = auditLogMapper;
+        this.escortProfileMapper = escortProfileMapper;
+        this.opsPatrolMapper = opsPatrolMapper;
+        this.orderAccessHelper = orderAccessHelper;
     }
 
     public FileUploadResponse upload(AuthUser currentUser, MultipartFile file) {
@@ -99,13 +123,18 @@ public class FileStorageService {
         );
     }
 
-    public StoredFile loadFile(String fileName) {
+    public StoredFile loadFile(String fileName, AuthUser currentUser) {
+        if (currentUser == null) {
+            throw new BizException(ErrorCode.UNAUTHORIZED);
+        }
         validateSafeFileName(fileName);
         Path rootDir = resolveUploadRoot();
         Path targetPath = resolveSafeTargetPath(rootDir, fileName);
         if (!Files.exists(targetPath) || !Files.isRegularFile(targetPath)) {
             throw new BizException(ErrorCode.NOT_FOUND, "文件不存在");
         }
+
+        assertCanAccessFile(fileName, currentUser);
 
         byte[] bytes;
         try {
@@ -115,11 +144,52 @@ public class FileStorageService {
         }
 
         DetectedImage detected = detectImageByMagicBytes(bytes);
-        String contentType = detected != null ? detected.contentType() : resolveAllowedContentTypeByExtension(fileName);
-        if (contentType == null) {
+        if (detected == null) {
             throw new BizException(ErrorCode.BAD_REQUEST, "不允许下载非图片类型文件");
         }
-        return new StoredFile(fileName, contentType, bytes);
+        return new StoredFile(fileName, detected.contentType(), bytes);
+    }
+
+    private void assertCanAccessFile(String fileName, AuthUser currentUser) {
+        if (currentUser.role() == UserRole.ADMIN) {
+            return;
+        }
+        Long uploadCount = auditLogMapper.selectCount(
+                new LambdaQueryWrapper<AuditLogEntity>()
+                        .eq(AuditLogEntity::getAction, "FILE_UPLOAD")
+                        .eq(AuditLogEntity::getResourceType, "FILE")
+                        .eq(AuditLogEntity::getResourceId, fileName)
+                        .eq(AuditLogEntity::getActorUserId, currentUser.userId())
+        );
+        if (uploadCount != null && uploadCount > 0L) {
+            return;
+        }
+
+        String fileUrl = "/api/v1/files/" + fileName;
+        Long certRefCount = escortProfileMapper.selectCount(
+                new LambdaQueryWrapper<EscortProfileEntity>()
+                        .eq(EscortProfileEntity::getUserId, currentUser.userId())
+                        .eq(EscortProfileEntity::getCertificatePhotoUrl, fileUrl)
+        );
+        if (certRefCount != null && certRefCount > 0L) {
+            return;
+        }
+
+        List<Long> referencedOrderIds = opsPatrolMapper.findOrderIdsReferencingFileUrl(fileUrl);
+        if (referencedOrderIds != null) {
+            for (Long orderId : referencedOrderIds) {
+                if (orderId == null) {
+                    continue;
+                }
+                try {
+                    orderAccessHelper.requireOrderAccessible(orderId, currentUser);
+                    return;
+                } catch (BizException ignored) {
+                }
+            }
+        }
+
+        throw new BizException(ErrorCode.FORBIDDEN, "无权访问该文件");
     }
 
     private void validateSafeFileName(String fileName) {
@@ -182,20 +252,6 @@ public class FileStorageService {
                 && bytes[10] == 'B'
                 && bytes[11] == 'P') {
             return new DetectedImage("image/webp", "webp");
-        }
-        return null;
-    }
-
-    private String resolveAllowedContentTypeByExtension(String fileName) {
-        String lower = fileName.toLowerCase(Locale.ROOT);
-        if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) {
-            return "image/jpeg";
-        }
-        if (lower.endsWith(".png")) {
-            return "image/png";
-        }
-        if (lower.endsWith(".webp")) {
-            return "image/webp";
         }
         return null;
     }

@@ -5,15 +5,16 @@
 <mapper namespace="com.silverescort.ops.mapper.OpsPatrolMapper">
 
     <select id="findLateArrivalOrders" resultType="com.silverescort.ops.dto.PatrolOrderCandidate">
-        SELECT id AS order_id,
-               order_no AS order_no,
-               hospital_name AS hospital_name,
-               appointment_time AS appointment_time,
-               status AS order_status
-        FROM escort_orders
-        WHERE status = 'ACCEPTED'
-          AND appointment_time &lt; #{cutoff}
-        ORDER BY id ASC
+        SELECT o.id AS order_id,
+               o.order_no AS order_no,
+               o.hospital_name AS hospital_name,
+               o.appointment_time AS appointment_time,
+               o.status AS order_status
+        FROM escort_orders o
+        WHERE o.status = 'ACCEPTED'
+          AND o.appointment_time &lt; #{cutoff}
+        ORDER BY o.id ASC
+        LIMIT 500
     </select>
 
     <select id="findMilestoneStagnantOrders" resultType="com.silverescort.ops.dto.PatrolOrderCandidate">
@@ -32,6 +33,7 @@
         WHERE o.status IN ('ARRIVED', 'IN_SERVICE')
           AND COALESCE(m.last_milestone_at, o.arrived_at, o.accepted_at, o.created_at) &lt; #{cutoff}
         ORDER BY o.id ASC
+        LIMIT 500
     </select>
 
     <select id="findUnreturnedCustodyOrders" resultType="com.silverescort.ops.dto.PatrolOrderCandidate">
@@ -58,6 +60,7 @@
             OR o.appointment_time &lt; #{cutoff}
         )
         ORDER BY o.id ASC
+        LIMIT 500
     </select>
 
     <select id="countEscortsByAuditStatus" resultType="com.silverescort.ops.dto.StatusCountRow">
@@ -92,6 +95,21 @@
         FROM escort_orders
         GROUP BY hospital_name
         ORDER BY COUNT(*) DESC, hospital_name ASC
+    </select>
+
+    <select id="findOrderIdsReferencingFileUrl" resultType="java.lang.Long">
+        SELECT order_id
+        FROM order_milestones
+        WHERE photo_url = #{fileUrl}
+        UNION
+        SELECT order_id
+        FROM custody_items
+        WHERE handover_photo_url = #{fileUrl}
+           OR return_photo_url = #{fileUrl}
+        UNION
+        SELECT order_id
+        FROM order_extra_charges
+        WHERE evidence_photo_url = #{fileUrl}
     </select>
 
 </mapper>

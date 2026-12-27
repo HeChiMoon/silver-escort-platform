@@ -40,7 +40,7 @@
                created_at
         FROM custody_chain_logs
         WHERE order_id = #{orderId}
-        ORDER BY seq_no DESC
+        ORDER BY seq_no DESC, id DESC
         LIMIT 1
         FOR UPDATE
     </select>
@@ -61,6 +61,7 @@
         UPDATE custody_items
         SET status = 'IN_CUSTODY',
             handover_code = NULL,
+            handover_code_expires_at = NULL,
             handover_confirmed_at = #{confirmedAt},
             handover_confirmed_by = #{confirmedBy},
             handover_photo_url = COALESCE(#{photoUrl,jdbcType=VARCHAR}, handover_photo_url),
@@ -93,6 +94,7 @@
         UPDATE custody_items
         SET status = 'RETURNED',
             return_code = NULL,
+            return_code_expires_at = NULL,
             return_confirmed_at = #{confirmedAt},
             return_confirmed_by = #{confirmedBy},
             return_photo_url = COALESCE(#{photoUrl,jdbcType=VARCHAR}, return_photo_url),

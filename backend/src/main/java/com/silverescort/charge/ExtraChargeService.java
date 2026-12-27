@@ -9,7 +9,6 @@ import com.silverescort.charge.dto.ReviewExtraChargeRequest;
 import com.silverescort.charge.mapper.ExtraChargeAtomicMapper;
 import com.silverescort.common.BizException;
 import com.silverescort.common.ErrorCode;
-import com.silverescort.domain.entity.EscortOrderEntity;
 import com.silverescort.domain.entity.OrderExtraChargeEntity;
 import com.silverescort.domain.enums.ExtraChargeStatus;
 import com.silverescort.domain.enums.OrderStatus;
@@ -60,8 +59,12 @@ public class ExtraChargeService {
 
     @Transactional
     public ExtraChargeResponse createCharge(Long orderId, CreateExtraChargeRequest request, AuthUser user) {
-        EscortOrderEntity order = orderAccessHelper.requireOrderAssignedEscort(orderId, user);
-        if (!CHARGEABLE_ORDER_STATUSES.contains(order.getStatus())) {
+        orderAccessHelper.requireOrderAssignedEscort(orderId, user);
+        OrderStatus lockedOrderStatus = extraChargeAtomicMapper.lockOrderForExtraCharge(orderId);
+        if (lockedOrderStatus == null) {
+            throw new BizException(ErrorCode.NOT_FOUND, "订单不存在");
+        }
+        if (!CHARGEABLE_ORDER_STATUSES.contains(lockedOrderStatus)) {
             throw new BizException(ErrorCode.INVALID_STATE_TRANSITION, "当前订单状态不允许提交增项费用申请");
         }
         if (request == null || request.reason() == null || request.reason().isBlank()) {
@@ -144,7 +147,7 @@ public class ExtraChargeService {
 
         int orderUpdated = extraChargeAtomicMapper.addApprovedExtraAmountToOrder(orderId, existing.getAmount(), now);
         if (orderUpdated != 1) {
-            throw new BizException(ErrorCode.NOT_FOUND, "订单不存在");
+            throw new BizException(ErrorCode.INVALID_STATE_TRANSITION, "当前订单状态不允许审批增项费用");
         }
 
         OrderExtraChargeEntity updated = orderExtraChargeMapper.selectById(chargeId);

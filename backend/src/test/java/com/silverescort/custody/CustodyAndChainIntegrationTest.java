@@ -31,6 +31,7 @@ import com.silverescort.domain.mapper.ElderProfileMapper;
 import com.silverescort.domain.mapper.EscortOrderMapper;
 import com.silverescort.domain.mapper.EscortProfileMapper;
 import com.silverescort.domain.mapper.UserMapper;
+import com.silverescort.order.OrderProgressSseService;
 import com.silverescort.spi.CustodyCompletionGuard;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,6 +43,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -58,9 +62,11 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -106,6 +112,12 @@ class CustodyAndChainIntegrationTest {
 
     @Autowired
     private EscortOrderMapper escortOrderMapper;
+
+    @Autowired
+    private OrderProgressSseService orderProgressSseService;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Test
     void shouldCompleteFullLifecycleVerifySha256ChainEnforceGuardAndSupportReissue() throws Exception {
@@ -703,6 +715,137 @@ class CustodyAndChainIntegrationTest {
                         ))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value(ErrorCode.INVALID_STATE_TRANSITION.getCode()));
+    }
+
+    @Test
+    void shouldDetectTailAndFullChainDeletionValidatePhotoSha256AndClearCodeExpiries() throws Exception {
+        TestFixture f = createFixture(OrderStatus.IN_SERVICE);
+        AuthUser escortUser = toAuthUser(f.escort);
+        AuthUser familyUser = toAuthUser(f.family);
+
+        mockMvc.perform(post("/api/v1/orders/{orderId}/custody-items", f.order.getId())
+                        .header("Authorization", "Bearer " + f.escortToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "itemType", "ID_CARD",
+                                "itemName", "非法摘要注入测试",
+                                "handoverPhotoSha256", "abc|def|123"
+                        ))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value(ErrorCode.BAD_REQUEST.getCode()));
+
+        assertThatThrownBy(() -> custodyChainService.computeBlockHash(
+                f.order.getId(),
+                1L,
+                1,
+                CustodyChainAction.CREATED,
+                escortUser.userId(),
+                "abc|def",
+                "summary",
+                CustodyChainService.GENESIS_HASH,
+                1000L
+        )).isInstanceOf(BizException.class)
+                .extracting(ex -> ((BizException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.BAD_REQUEST);
+
+        String hash1 = custodyChainService.computeBlockHash(
+                1L, 2L, 1, CustodyChainAction.CREATED, 3L, null, "a|b", CustodyChainService.GENESIS_HASH, 100L
+        );
+        String hash2 = custodyChainService.computeBlockHash(
+                1L, 2L, 1, CustodyChainAction.CREATED, 3L, null, "a", "b|" + CustodyChainService.GENESIS_HASH, 100L
+        );
+        assertThat(hash1).isNotEqualTo(hash2);
+
+        String upperPhotoHash = HashUtils.sha256Hex("upper-case-hash").toUpperCase();
+        CustodyItemResponse item = custodyService.registerItem(
+                f.order.getId(),
+                new RegisterCustodyItemRequest(
+                        CustodyItemType.MEDICAL_INSURANCE_CARD,
+                        "尾部删除校验医保卡",
+                        "测试存证完整性",
+                        "/api/v1/files/card-tail.jpg",
+                        upperPhotoHash
+                ),
+                escortUser
+        );
+        assertThat(item.handoverPhotoSha256()).isEqualTo(upperPhotoHash.toLowerCase());
+
+        custodyService.confirmHandover(
+                f.order.getId(),
+                item.id(),
+                new ConfirmHandoverRequest(item.handoverCode(), null, null),
+                familyUser
+        );
+        CustodyItemEntity afterHandover = custodyItemMapper.selectById(item.id());
+        assertThat(afterHandover.getHandoverCode()).isNull();
+        assertThat(afterHandover.getHandoverCodeExpiresAt()).isNull();
+
+        CustodyItemResponse retReq = custodyService.requestReturn(
+                f.order.getId(),
+                item.id(),
+                new RequestReturnRequest("/api/v1/files/card-ret.jpg", HashUtils.sha256Hex("card-ret")),
+                escortUser
+        );
+        custodyService.confirmReturn(
+                f.order.getId(),
+                item.id(),
+                new ConfirmReturnRequest(retReq.returnCode(), null, null),
+                familyUser
+        );
+        CustodyItemEntity afterReturn = custodyItemMapper.selectById(item.id());
+        assertThat(afterReturn.getReturnCode()).isNull();
+        assertThat(afterReturn.getReturnCodeExpiresAt()).isNull();
+
+        assertThat(custodyChainService.verifyChain(f.order.getId()).valid()).isTrue();
+
+        jdbcTemplate.update(
+                "DELETE FROM custody_chain_logs WHERE order_id = ? AND action = 'RETURN_CONFIRMED'",
+                f.order.getId()
+        );
+        CustodyChainVerifyResponse tailDeleted = custodyChainService.verifyChain(f.order.getId());
+        assertThat(tailDeleted.valid()).isFalse();
+        assertThat(tailDeleted.brokenSeqNo()).isEqualTo(4);
+        assertThat(tailDeleted.reason()).contains("归还确认区块");
+
+        jdbcTemplate.update(
+                "DELETE FROM custody_chain_logs WHERE order_id = ?",
+                f.order.getId()
+        );
+        CustodyChainVerifyResponse fullDeleted = custodyChainService.verifyChain(f.order.getId());
+        assertThat(fullDeleted.valid()).isFalse();
+        assertThat(fullDeleted.totalBlocks()).isZero();
+        assertThat(fullDeleted.brokenSeqNo()).isEqualTo(1);
+    }
+
+    @Test
+    void shouldNotEmitSseEventsWhenCustodyTransactionRollsBack() throws Exception {
+        TestFixture f = createFixture(OrderStatus.IN_SERVICE);
+        AuthUser escortUser = toAuthUser(f.escort);
+
+        MvcResult sseInit = mockMvc.perform(get("/api/v1/orders/{orderId}/stream", f.order.getId())
+                        .param("token", f.familyToken))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        assertThat(orderProgressSseService.activeSubscriberCount(f.order.getId())).isEqualTo(1);
+
+        TransactionTemplate txTemplate = new TransactionTemplate(transactionManager);
+        txTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
+        assertThatThrownBy(() -> txTemplate.executeWithoutResult(status -> {
+            custodyService.registerItem(
+                    f.order.getId(),
+                    new RegisterCustodyItemRequest(CustodyItemType.ID_CARD, "回滚物件", null, null, null),
+                    escortUser
+            );
+            throw new IllegalStateException("force-custody-rollback");
+        })).isInstanceOf(IllegalStateException.class);
+
+        orderProgressSseService.completeEmitters(f.order.getId());
+        MvcResult sseCompleted = mockMvc.perform(asyncDispatch(sseInit))
+                .andExpect(status().isOk())
+                .andReturn();
+        String sseBody = sseCompleted.getResponse().getContentAsString();
+        assertThat(sseBody).contains("event:ORDER_SNAPSHOT");
+        assertThat(sseBody).doesNotContain("CUSTODY_EVENT");
     }
 
     private TestFixture createFixture(OrderStatus orderStatus) {

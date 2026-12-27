@@ -3,6 +3,13 @@
         "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.silverescort.charge.mapper.ExtraChargeAtomicMapper">
 
+    <select id="lockOrderForExtraCharge" resultType="com.silverescort.domain.enums.OrderStatus">
+        SELECT status
+        FROM escort_orders
+        WHERE id = #{orderId}
+        FOR UPDATE
+    </select>
+
     <update id="reviewChargeAtomically">
         UPDATE order_extra_charges
         SET status = #{newStatus},
@@ -24,6 +31,7 @@
             version = version + 1,
             updated_at = #{updatedAt}
         WHERE id = #{orderId}
+          AND status IN ('ACCEPTED', 'ARRIVED', 'IN_SERVICE')
     </update>
 
 </mapper>

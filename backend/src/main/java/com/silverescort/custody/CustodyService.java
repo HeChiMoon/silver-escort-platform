@@ -84,7 +84,7 @@ public class CustodyService {
         String handoverCode = generateSixDigitCode();
         String itemName = request.itemName().trim();
         String photoUrl = trimToNull(request.handoverPhotoUrl());
-        String photoSha256 = trimToNull(request.handoverPhotoSha256());
+        String photoSha256 = CustodyChainService.normalizeAndValidatePhotoSha256(request.handoverPhotoSha256());
 
         CustodyItemEntity entity = new CustodyItemEntity();
         entity.setOrderId(orderId);
@@ -211,7 +211,7 @@ public class CustodyService {
 
         LocalDateTime now = LocalDateTime.now();
         String photoUrl = trimToNull(request.photoUrl());
-        String photoSha256 = trimToNull(request.photoSha256());
+        String photoSha256 = CustodyChainService.normalizeAndValidatePhotoSha256(request.photoSha256());
         int affected = custodyAtomicMapper.confirmHandoverAtomically(
                 itemId,
                 orderId,
@@ -270,7 +270,7 @@ public class CustodyService {
         LocalDateTime now = LocalDateTime.now();
         String returnCode = generateSixDigitCode();
         String photoUrl = request == null ? null : trimToNull(request.photoUrl());
-        String photoSha256 = request == null ? null : trimToNull(request.photoSha256());
+        String photoSha256 = request == null ? null : CustodyChainService.normalizeAndValidatePhotoSha256(request.photoSha256());
         int affected = custodyAtomicMapper.requestReturnAtomically(
                 itemId,
                 orderId,
@@ -330,7 +330,7 @@ public class CustodyService {
 
         LocalDateTime now = LocalDateTime.now();
         String photoUrl = trimToNull(request.photoUrl());
-        String photoSha256 = trimToNull(request.photoSha256());
+        String photoSha256 = CustodyChainService.normalizeAndValidatePhotoSha256(request.photoSha256());
         int affected = custodyAtomicMapper.confirmReturnAtomically(
                 itemId,
                 orderId,

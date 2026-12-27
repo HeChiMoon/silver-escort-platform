@@ -25,7 +25,8 @@ public class IdempotencyService implements IdempotencyExecutor {
 
     private static final String STATUS_PROCESSING = "PROCESSING";
     private static final String STATUS_COMPLETED = "COMPLETED";
-    private static final long DEFAULT_TTL_HOURS = 24L;
+    private static final long PROCESSING_LEASE_MINUTES = 2L;
+    private static final long COMPLETED_TTL_HOURS = 24L;
 
     private final IdempotencyRecordMapper idempotencyRecordMapper;
     private final ObjectMapper objectMapper;
@@ -91,15 +92,16 @@ public class IdempotencyService implements IdempotencyExecutor {
             throw new BizException(ErrorCode.IDEMPOTENCY_CONFLICT, "幂等键并发冲突，请稍后重试");
         }
 
+        T result;
         try {
-            T result = action.get();
-            String responseBody = serializeQuietly(result);
-            markCompleted(acquiredRecordId, responseBody);
-            return result;
+            result = action.get();
         } catch (RuntimeException | Error ex) {
-            deleteRecordQuietly(acquiredRecordId);
+            deleteRecordSafely(acquiredRecordId, ex);
             throw ex;
         }
+        String responseBody = serializeQuietly(result);
+        markCompleted(acquiredRecordId, responseBody);
+        return result;
     }
 
     private Long insertProcessingRecord(
@@ -116,7 +118,7 @@ public class IdempotencyService implements IdempotencyExecutor {
             entity.setRequestPath(requestPath);
             entity.setRequestHash(requestHash);
             entity.setStatus(STATUS_PROCESSING);
-            entity.setExpiresAt(now.plusHours(DEFAULT_TTL_HOURS));
+            entity.setExpiresAt(now.plusMinutes(PROCESSING_LEASE_MINUTES));
             entity.setCreatedAt(now);
             idempotencyRecordMapper.insert(entity);
             return entity.getId();
@@ -141,6 +143,7 @@ public class IdempotencyService implements IdempotencyExecutor {
     }
 
     private void markCompleted(Long recordId, String responseBody) {
+        LocalDateTime completedExpiresAt = LocalDateTime.now().plusHours(COMPLETED_TTL_HOURS);
         requiresNewTx.executeWithoutResult(status -> idempotencyRecordMapper.update(
                 null,
                 new LambdaUpdateWrapper<IdempotencyRecordEntity>()
@@ -148,11 +151,16 @@ public class IdempotencyService implements IdempotencyExecutor {
                         .set(IdempotencyRecordEntity::getStatus, STATUS_COMPLETED)
                         .set(IdempotencyRecordEntity::getResponseStatus, 200)
                         .set(IdempotencyRecordEntity::getResponseBody, responseBody)
+                        .set(IdempotencyRecordEntity::getExpiresAt, completedExpiresAt)
         ));
     }
 
-    private void deleteRecordQuietly(Long recordId) {
-        requiresNewTx.executeWithoutResult(status -> idempotencyRecordMapper.deleteById(recordId));
+    private void deleteRecordSafely(Long recordId, Throwable originalError) {
+        try {
+            requiresNewTx.executeWithoutResult(status -> idempotencyRecordMapper.deleteById(recordId));
+        } catch (Throwable deleteEx) {
+            originalError.addSuppressed(deleteEx);
+        }
     }
 
     private String normalizePath(String requestPath) {

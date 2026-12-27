@@ -27,4 +27,6 @@ public interface OpsPatrolMapper {
     long countUnreturnedCustodyItems();
 
     List<HospitalOrderCountRow> countOrdersByHospital();
+
+    List<Long> findOrderIdsReferencingFileUrl(@Param("fileUrl") String fileUrl);
 }

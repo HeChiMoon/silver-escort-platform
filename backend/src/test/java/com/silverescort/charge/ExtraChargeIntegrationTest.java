@@ -27,6 +27,7 @@ import com.silverescort.domain.mapper.EscortOrderMapper;
 import com.silverescort.domain.mapper.EscortProfileMapper;
 import com.silverescort.domain.mapper.OrderExtraChargeMapper;
 import com.silverescort.domain.mapper.UserMapper;
+import com.silverescort.order.OrderProgressSseService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -36,6 +37,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -51,9 +55,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -93,6 +100,12 @@ class ExtraChargeIntegrationTest {
 
     @Autowired
     private AuditLogMapper auditLogMapper;
+
+    @Autowired
+    private OrderProgressSseService orderProgressSseService;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     @Test
     void shouldApproveExtraChargesAndUpdateOrderTotalsAccurately() throws Exception {
@@ -376,6 +389,130 @@ class ExtraChargeIntegrationTest {
                         ))))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value(ErrorCode.FORBIDDEN.getCode()));
+    }
+
+    @Test
+    void shouldRejectApproveChargeWhenOrderIsCancelledOrCompletedAndRollbackCleanly() throws Exception {
+        TestFixture cancelledFixture = createFixture(OrderStatus.ACCEPTED, new BigDecimal("199.00"));
+        MvcResult createdForCancel = mockMvc.perform(post("/api/v1/orders/{orderId}/extra-charges", cancelledFixture.order.getId())
+                        .header("Authorization", "Bearer " + cancelledFixture.escortToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "reason", "取消前申请的增项",
+                                "amount", new BigDecimal("75.00")
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        long cancelChargeId = extractDataId(createdForCancel);
+
+        mockMvc.perform(post("/api/v1/orders/{orderId}/cancel", cancelledFixture.order.getId())
+                        .header("Authorization", "Bearer " + cancelledFixture.familyToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("reason", "临时取消就诊"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELLED"));
+
+        mockMvc.perform(post("/api/v1/orders/{orderId}/extra-charges/{chargeId}/approve",
+                        cancelledFixture.order.getId(), cancelChargeId)
+                        .header("Authorization", "Bearer " + cancelledFixture.familyToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value(ErrorCode.INVALID_STATE_TRANSITION.getCode()));
+
+        OrderExtraChargeEntity chargeAfterCancelAttempt = orderExtraChargeMapper.selectById(cancelChargeId);
+        assertThat(chargeAfterCancelAttempt.getStatus()).isEqualTo(ExtraChargeStatus.PENDING);
+        assertThat(chargeAfterCancelAttempt.getVersion()).isEqualTo(0);
+        assertThat(chargeAfterCancelAttempt.getReviewedBy()).isNull();
+
+        EscortOrderEntity orderAfterCancelAttempt = escortOrderMapper.selectById(cancelledFixture.order.getId());
+        assertThat(orderAfterCancelAttempt.getExtraAmount()).isEqualByComparingTo("0.00");
+        assertThat(orderAfterCancelAttempt.getTotalAmount()).isEqualByComparingTo("199.00");
+
+        TestFixture completedFixture = createFixture(OrderStatus.IN_SERVICE, new BigDecimal("299.00"));
+        MvcResult createdForComplete = mockMvc.perform(post("/api/v1/orders/{orderId}/extra-charges", completedFixture.order.getId())
+                        .header("Authorization", "Bearer " + completedFixture.escortToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "reason", "结单前申请的增项",
+                                "amount", new BigDecimal("60.00")
+                        ))))
+                .andExpect(status().isOk())
+                .andReturn();
+        long completeChargeId = extractDataId(createdForComplete);
+
+        mockMvc.perform(post("/api/v1/orders/{orderId}/complete", completedFixture.order.getId())
+                        .header("Authorization", "Bearer " + completedFixture.escortToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("COMPLETED"));
+
+        mockMvc.perform(post("/api/v1/orders/{orderId}/extra-charges/{chargeId}/approve",
+                        completedFixture.order.getId(), completeChargeId)
+                        .header("Authorization", "Bearer " + completedFixture.familyToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value(ErrorCode.INVALID_STATE_TRANSITION.getCode()));
+
+        OrderExtraChargeEntity chargeAfterCompleteAttempt = orderExtraChargeMapper.selectById(completeChargeId);
+        assertThat(chargeAfterCompleteAttempt.getStatus()).isEqualTo(ExtraChargeStatus.PENDING);
+        assertThat(chargeAfterCompleteAttempt.getVersion()).isEqualTo(0);
+
+        EscortOrderEntity orderAfterCompleteAttempt = escortOrderMapper.selectById(completedFixture.order.getId());
+        assertThat(orderAfterCompleteAttempt.getExtraAmount()).isEqualByComparingTo("0.00");
+        assertThat(orderAfterCompleteAttempt.getTotalAmount()).isEqualByComparingTo("299.00");
+    }
+
+    @Test
+    void shouldNotEmitSseEventsWhenExtraChargeTransactionRollsBack() throws Exception {
+        TestFixture f = createFixture(OrderStatus.IN_SERVICE, new BigDecimal("199.00"));
+
+        MvcResult sseInit = mockMvc.perform(get("/api/v1/orders/{orderId}/stream", f.order.getId())
+                        .param("token", f.familyToken))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+        assertThat(orderProgressSseService.activeSubscriberCount(f.order.getId())).isEqualTo(1);
+
+        TransactionTemplate txTemplate = new TransactionTemplate(transactionManager);
+        txTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRED);
+        assertThatThrownBy(() -> txTemplate.executeWithoutResult(status -> {
+            extraChargeService.createCharge(
+                    f.order.getId(),
+                    new CreateExtraChargeRequest("将回滚的增项", new BigDecimal("40.00"), null),
+                    toAuthUser(f.escort)
+            );
+            throw new IllegalStateException("force-rollback-for-sse-test");
+        })).isInstanceOf(IllegalStateException.class);
+
+        Long persistedCharges = orderExtraChargeMapper.selectCount(
+                new LambdaQueryWrapper<OrderExtraChargeEntity>().eq(OrderExtraChargeEntity::getOrderId, f.order.getId())
+        );
+        assertThat(persistedCharges).isZero();
+
+        orderProgressSseService.completeEmitters(f.order.getId());
+        MvcResult sseCompleted = mockMvc.perform(asyncDispatch(sseInit))
+                .andExpect(status().isOk())
+                .andReturn();
+        String sseBody = sseCompleted.getResponse().getContentAsString();
+        assertThat(sseBody).contains("event:ORDER_SNAPSHOT");
+        assertThat(sseBody).doesNotContain("EXTRA_CHARGE_EVENT");
+
+        MvcResult sseInitCommit = mockMvc.perform(get("/api/v1/orders/{orderId}/stream", f.order.getId())
+                        .param("token", f.familyToken))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+
+        extraChargeService.createCharge(
+                f.order.getId(),
+                new CreateExtraChargeRequest("成功提交的增项", new BigDecimal("40.00"), null),
+                toAuthUser(f.escort)
+        );
+
+        orderProgressSseService.completeEmitters(f.order.getId());
+        MvcResult sseCompletedCommit = mockMvc.perform(asyncDispatch(sseInitCommit))
+                .andExpect(status().isOk())
+                .andReturn();
+        String committedBody = sseCompletedCommit.getResponse().getContentAsString();
+        assertThat(committedBody).contains("event:ORDER_SNAPSHOT");
+        assertThat(committedBody).contains("event:EXTRA_CHARGE_EVENT");
+        assertThat(committedBody.indexOf("event:ORDER_SNAPSHOT"))
+                .isLessThan(committedBody.indexOf("event:EXTRA_CHARGE_EVENT"));
     }
 
     private long extractDataId(MvcResult result) throws Exception {

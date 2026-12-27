@@ -3,9 +3,11 @@ package com.silverescort.ops;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.silverescort.auth.AuthUser;
 import com.silverescort.common.BizException;
 import com.silverescort.common.ErrorCode;
 import com.silverescort.common.HashUtils;
+import com.silverescort.common.config.AppProperties;
 import com.silverescort.domain.entity.AuditLogEntity;
 import com.silverescort.domain.entity.CustodyItemEntity;
 import com.silverescort.domain.entity.ElderProfileEntity;
@@ -13,6 +15,7 @@ import com.silverescort.domain.entity.EscortOrderEntity;
 import com.silverescort.domain.entity.EscortProfileEntity;
 import com.silverescort.domain.entity.IdempotencyRecordEntity;
 import com.silverescort.domain.entity.OrderAlertEntity;
+import com.silverescort.domain.entity.OrderExtraChargeEntity;
 import com.silverescort.domain.entity.OrderMilestoneEntity;
 import com.silverescort.domain.entity.UserEntity;
 import com.silverescort.domain.enums.AlertStatus;
@@ -20,6 +23,7 @@ import com.silverescort.domain.enums.AlertType;
 import com.silverescort.domain.enums.CustodyItemStatus;
 import com.silverescort.domain.enums.CustodyItemType;
 import com.silverescort.domain.enums.EscortAuditStatus;
+import com.silverescort.domain.enums.ExtraChargeStatus;
 import com.silverescort.domain.enums.MilestoneType;
 import com.silverescort.domain.enums.OrderStatus;
 import com.silverescort.domain.enums.PackageType;
@@ -31,6 +35,7 @@ import com.silverescort.domain.mapper.EscortOrderMapper;
 import com.silverescort.domain.mapper.EscortProfileMapper;
 import com.silverescort.domain.mapper.IdempotencyRecordMapper;
 import com.silverescort.domain.mapper.OrderAlertMapper;
+import com.silverescort.domain.mapper.OrderExtraChargeMapper;
 import com.silverescort.domain.mapper.OrderMilestoneMapper;
 import com.silverescort.domain.mapper.UserMapper;
 import com.silverescort.spi.AuditLogWriter;
@@ -51,10 +56,13 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -102,10 +110,16 @@ class OpsFilePatrolAndAuditIntegrationTest {
     private OrderAlertMapper orderAlertMapper;
 
     @Autowired
+    private OrderExtraChargeMapper orderExtraChargeMapper;
+
+    @Autowired
     private AuditLogMapper auditLogMapper;
 
     @Autowired
     private IdempotencyRecordMapper idempotencyRecordMapper;
+
+    @Autowired
+    private AppProperties appProperties;
 
     @Autowired
     private FileStorageService fileStorageService;
@@ -226,18 +240,162 @@ class OpsFilePatrolAndAuditIntegrationTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value(ErrorCode.NOT_FOUND.getCode()));
 
-        assertThatThrownBy(() -> fileStorageService.loadFile("../etc/passwd"))
+        AuthUser authUser = new AuthUser(user.userId(), user.username(), user.username(), UserRole.FAMILY, true);
+        assertThatThrownBy(() -> fileStorageService.loadFile(pngFileName, null))
+                .isInstanceOf(BizException.class)
+                .extracting(ex -> ((BizException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.UNAUTHORIZED);
+        assertThatThrownBy(() -> fileStorageService.loadFile("../etc/passwd", authUser))
                 .isInstanceOf(BizException.class)
                 .extracting(ex -> ((BizException) ex).getErrorCode())
                 .isEqualTo(ErrorCode.BAD_REQUEST);
-        assertThatThrownBy(() -> fileStorageService.loadFile("sub/dir.png"))
+        assertThatThrownBy(() -> fileStorageService.loadFile("sub/dir.png", authUser))
                 .isInstanceOf(BizException.class)
                 .extracting(ex -> ((BizException) ex).getErrorCode())
                 .isEqualTo(ErrorCode.BAD_REQUEST);
-        assertThatThrownBy(() -> fileStorageService.loadFile(".."))
+        assertThatThrownBy(() -> fileStorageService.loadFile("..", authUser))
                 .isInstanceOf(BizException.class)
                 .extracting(ex -> ((BizException) ex).getErrorCode())
                 .isEqualTo(ErrorCode.BAD_REQUEST);
+    }
+
+    @Test
+    void shouldEnforceFileDownloadObjectAuthorizationAndStrictMagicBytes() throws Exception {
+        RegisteredAccount orderFamily = registerAndLogin("fauth_fam_" + shortId(), UserRole.FAMILY);
+        RegisteredAccount otherFamily = registerAndLogin("fauth_fam2_" + shortId(), UserRole.FAMILY);
+        RegisteredAccount uploaderEscort = registerAndLogin("fauth_esc_" + shortId(), UserRole.ESCORT);
+        RegisteredAccount otherEscort = registerAndLogin("fauth_esc2_" + shortId(), UserRole.ESCORT);
+        RegisteredAccount admin = createAdminAndLogin("fauth_adm_" + shortId());
+
+        insertEscortProfile(uploaderEscort.userId(), EscortAuditStatus.APPROVED);
+        insertEscortProfile(otherEscort.userId(), EscortAuditStatus.APPROVED);
+
+        ElderProfileEntity elder = insertElder(orderFamily.userId(), "孙爷爷");
+        EscortOrderEntity order = insertOrder(
+                orderFamily.userId(),
+                elder.getId(),
+                uploaderEscort.userId(),
+                "浙大一院庆春院区-" + shortId(),
+                OrderStatus.IN_SERVICE,
+                LocalDateTime.now().plusHours(1),
+                LocalDateTime.now().minusHours(1),
+                LocalDateTime.now().minusMinutes(30)
+        );
+
+        byte[] pngBytes = new byte[]{
+                (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+                0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52
+        };
+
+        String milestoneFileName = uploadPngAndReturnFileName(uploaderEscort.token(), pngBytes);
+        String milestoneUrl = "/api/v1/files/" + milestoneFileName;
+
+        mockMvc.perform(get(milestoneUrl)
+                        .header("Authorization", "Bearer " + uploaderEscort.token()))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("image/png"))
+                .andExpect(content().bytes(pngBytes));
+
+        mockMvc.perform(get(milestoneUrl)
+                        .header("Authorization", "Bearer " + otherFamily.token()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(ErrorCode.FORBIDDEN.getCode()));
+
+        mockMvc.perform(get(milestoneUrl)
+                        .header("Authorization", "Bearer " + otherEscort.token()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(ErrorCode.FORBIDDEN.getCode()));
+
+        mockMvc.perform(get(milestoneUrl)
+                        .header("Authorization", "Bearer " + orderFamily.token()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(ErrorCode.FORBIDDEN.getCode()));
+
+        mockMvc.perform(get(milestoneUrl)
+                        .header("Authorization", "Bearer " + admin.token()))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("image/png"))
+                .andExpect(content().bytes(pngBytes));
+
+        OrderMilestoneEntity milestone = new OrderMilestoneEntity();
+        milestone.setOrderId(order.getId());
+        milestone.setMilestoneType(MilestoneType.ARRIVED);
+        milestone.setActorUserId(uploaderEscort.userId());
+        milestone.setPhotoUrl(milestoneUrl);
+        milestone.setPhotoSha256(HashUtils.sha256Hex(pngBytes));
+        milestone.setOccurredAt(LocalDateTime.now());
+        milestone.setCreatedAt(LocalDateTime.now());
+        orderMilestoneMapper.insert(milestone);
+
+        mockMvc.perform(get(milestoneUrl)
+                        .header("Authorization", "Bearer " + orderFamily.token()))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("image/png"))
+                .andExpect(content().bytes(pngBytes));
+
+        mockMvc.perform(get(milestoneUrl)
+                        .header("Authorization", "Bearer " + otherFamily.token()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(ErrorCode.FORBIDDEN.getCode()));
+
+        String custodyFileName = uploadPngAndReturnFileName(uploaderEscort.token(), pngBytes);
+        String custodyUrl = "/api/v1/files/" + custodyFileName;
+        CustodyItemEntity item = new CustodyItemEntity();
+        item.setOrderId(order.getId());
+        item.setItemType(CustodyItemType.ID_CARD);
+        item.setItemName("身份证");
+        item.setStatus(CustodyItemStatus.IN_CUSTODY);
+        item.setHandoverPhotoUrl(custodyUrl);
+        item.setVersion(0);
+        item.setCreatedAt(LocalDateTime.now());
+        item.setUpdatedAt(LocalDateTime.now());
+        custodyItemMapper.insert(item);
+
+        mockMvc.perform(get(custodyUrl)
+                        .header("Authorization", "Bearer " + orderFamily.token()))
+                .andExpect(status().isOk())
+                .andExpect(content().bytes(pngBytes));
+
+        mockMvc.perform(get(custodyUrl)
+                        .header("Authorization", "Bearer " + otherEscort.token()))
+                .andExpect(status().isForbidden());
+
+        String chargeFileName = uploadPngAndReturnFileName(uploaderEscort.token(), pngBytes);
+        String chargeUrl = "/api/v1/files/" + chargeFileName;
+        OrderExtraChargeEntity charge = new OrderExtraChargeEntity();
+        charge.setOrderId(order.getId());
+        charge.setRequestedBy(uploaderEscort.userId());
+        charge.setReason("超时费用凭证");
+        charge.setAmount(new BigDecimal("40.00"));
+        charge.setEvidencePhotoUrl(chargeUrl);
+        charge.setStatus(ExtraChargeStatus.PENDING);
+        charge.setVersion(0);
+        charge.setCreatedAt(LocalDateTime.now());
+        charge.setUpdatedAt(LocalDateTime.now());
+        orderExtraChargeMapper.insert(charge);
+
+        mockMvc.perform(get(chargeUrl)
+                        .header("Authorization", "Bearer " + orderFamily.token()))
+                .andExpect(status().isOk())
+                .andExpect(content().bytes(pngBytes));
+
+        mockMvc.perform(get(chargeUrl)
+                        .header("Authorization", "Bearer " + otherFamily.token()))
+                .andExpect(status().isForbidden());
+
+        String fakeFileName = "spoofed-" + shortId() + ".png";
+        Path uploadRoot = Path.of(appProperties.getUpload().getDir()).toAbsolutePath().normalize();
+        Files.createDirectories(uploadRoot);
+        Path fakeFilePath = uploadRoot.resolve(fakeFileName);
+        Files.write(fakeFilePath, "<html><script>alert(1)</script></html>".getBytes(StandardCharsets.UTF_8));
+        try {
+            mockMvc.perform(get("/api/v1/files/" + fakeFileName)
+                            .header("Authorization", "Bearer " + admin.token()))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value(ErrorCode.BAD_REQUEST.getCode()));
+        } finally {
+            Files.deleteIfExists(fakeFilePath);
+        }
     }
 
     @Test
@@ -580,6 +738,103 @@ class OpsFilePatrolAndAuditIntegrationTest {
                 () -> "recovered"
         );
         assertThat(retryAfterFailure).isEqualTo("recovered");
+    }
+
+    @Test
+    void shouldUseShortProcessingLeasePreserveRuntimeExceptionAndReclaimExpiredProcessingRecord() {
+        long userId = 9002L;
+        String path = "/api/v1/orders";
+
+        String leaseKey = "idem-lease-" + shortId();
+        LocalDateTime beforeExec = LocalDateTime.now();
+        AtomicReference<LocalDateTime> processingExpiresAt = new AtomicReference<>();
+        String leaseResult = idempotencyExecutor.execute(
+                userId,
+                path,
+                leaseKey,
+                Map.of("lease", true),
+                String.class,
+                () -> {
+                    IdempotencyRecordEntity inFlight = idempotencyRecordMapper.selectOne(
+                            new LambdaQueryWrapper<IdempotencyRecordEntity>()
+                                    .eq(IdempotencyRecordEntity::getUserId, userId)
+                                    .eq(IdempotencyRecordEntity::getRequestPath, path)
+                                    .eq(IdempotencyRecordEntity::getIdempotencyKey, leaseKey)
+                    );
+                    assertThat(inFlight).isNotNull();
+                    assertThat(inFlight.getStatus()).isEqualTo("PROCESSING");
+                    processingExpiresAt.set(inFlight.getExpiresAt());
+                    return "lease-ok";
+                }
+        );
+        assertThat(leaseResult).isEqualTo("lease-ok");
+        assertThat(processingExpiresAt.get()).isNotNull();
+        assertThat(processingExpiresAt.get()).isBefore(beforeExec.plusMinutes(5));
+
+        IdempotencyRecordEntity completed = idempotencyRecordMapper.selectOne(
+                new LambdaQueryWrapper<IdempotencyRecordEntity>()
+                        .eq(IdempotencyRecordEntity::getUserId, userId)
+                        .eq(IdempotencyRecordEntity::getRequestPath, path)
+                        .eq(IdempotencyRecordEntity::getIdempotencyKey, leaseKey)
+        );
+        assertThat(completed).isNotNull();
+        assertThat(completed.getStatus()).isEqualTo("COMPLETED");
+        assertThat(completed.getExpiresAt()).isAfter(beforeExec.plusHours(23));
+
+        String runtimeFailKey = "idem-rt-fail-" + shortId();
+        assertThatThrownBy(() -> idempotencyExecutor.execute(
+                userId,
+                path,
+                runtimeFailKey,
+                Map.of("attempt", 1),
+                String.class,
+                () -> {
+                    throw new IllegalStateException("downstream-boom");
+                }
+        )).isInstanceOf(IllegalStateException.class)
+                .hasMessage("downstream-boom");
+
+        String retriedResult = idempotencyExecutor.execute(
+                userId,
+                path,
+                runtimeFailKey,
+                Map.of("attempt", 1),
+                String.class,
+                () -> "retried-ok"
+        );
+        assertThat(retriedResult).isEqualTo("retried-ok");
+
+        String expiredProcessingKey = "idem-proc-exp-" + shortId();
+        IdempotencyRecordEntity staleProcessing = new IdempotencyRecordEntity();
+        staleProcessing.setIdempotencyKey(expiredProcessingKey);
+        staleProcessing.setUserId(userId);
+        staleProcessing.setRequestPath(path);
+        staleProcessing.setRequestHash(HashUtils.sha256Hex("{\"reclaim\":true}"));
+        staleProcessing.setStatus("PROCESSING");
+        staleProcessing.setExpiresAt(LocalDateTime.now().minusSeconds(10));
+        staleProcessing.setCreatedAt(LocalDateTime.now().minusMinutes(3));
+        idempotencyRecordMapper.insert(staleProcessing);
+
+        String reclaimed = idempotencyExecutor.execute(
+                userId,
+                path,
+                expiredProcessingKey,
+                Map.of("reclaim", true),
+                String.class,
+                () -> "reclaimed-after-lease-expiry"
+        );
+        assertThat(reclaimed).isEqualTo("reclaimed-after-lease-expiry");
+    }
+
+    private String uploadPngAndReturnFileName(String token, byte[] pngBytes) throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "proof.png", "image/png", pngBytes);
+        MvcResult result = mockMvc.perform(multipart("/api/v1/files/upload")
+                        .file(file)
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString())
+                .path("data").path("fileName").asText();
     }
 
     private OrderAlertEntity findAlertByKey(String alertKey) {
