@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.silverescort.charge.mapper.ExtraChargeAtomicMapper">
+
+    <update id="reviewChargeAtomically">
+        UPDATE order_extra_charges
+        SET status = #{newStatus},
+            reviewed_by = #{reviewedBy},
+            review_remark = #{reviewRemark,jdbcType=VARCHAR},
+            reviewed_at = #{reviewedAt},
+            version = version + 1,
+            updated_at = #{reviewedAt}
+        WHERE id = #{chargeId}
+          AND order_id = #{orderId}
+          AND status = 'PENDING'
+          AND version = #{expectedVersion}
+    </update>
+
+    <update id="addApprovedExtraAmountToOrder">
+        UPDATE escort_orders
+        SET extra_amount = extra_amount + #{deltaAmount},
+            total_amount = total_amount + #{deltaAmount},
+            version = version + 1,
+            updated_at = #{updatedAt}
+        WHERE id = #{orderId}
+    </update>
+
+</mapper>
