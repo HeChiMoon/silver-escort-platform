@@ -25,8 +25,10 @@ public class IdempotencyService implements IdempotencyExecutor {
 
     private static final String STATUS_PROCESSING = "PROCESSING";
     private static final String STATUS_COMPLETED = "COMPLETED";
+    private static final String STATUS_UNCERTAIN = "UNCERTAIN";
     private static final long PROCESSING_LEASE_MINUTES = 2L;
     private static final long COMPLETED_TTL_HOURS = 24L;
+    private static final long UNCERTAIN_TTL_HOURS = 24L;
 
     private final IdempotencyRecordMapper idempotencyRecordMapper;
     private final ObjectMapper objectMapper;
@@ -75,7 +77,7 @@ public class IdempotencyService implements IdempotencyExecutor {
                 }
                 LocalDateTime now = LocalDateTime.now();
                 if (existing.getExpiresAt() != null && existing.getExpiresAt().isBefore(now)) {
-                    deleteExpiredRecord(existing.getId(), now);
+                    deleteExpiredRecord(existing.getId(), existing.getStatus(), now);
                     continue;
                 }
                 if (!Objects.equals(existing.getRequestHash(), requestHash)) {
@@ -83,6 +85,9 @@ public class IdempotencyService implements IdempotencyExecutor {
                 }
                 if (STATUS_COMPLETED.equals(existing.getStatus())) {
                     return deserializeQuietly(existing.getResponseBody(), responseType);
+                }
+                if (STATUS_UNCERTAIN.equals(existing.getStatus())) {
+                    throw new BizException(ErrorCode.IDEMPOTENCY_CONFLICT, "请求可能已执行，请查询结果确认，切勿重复提交");
                 }
                 throw new BizException(ErrorCode.IDEMPOTENCY_CONFLICT, "相同请求正在处理中，请稍后重试");
             }
@@ -99,8 +104,13 @@ public class IdempotencyService implements IdempotencyExecutor {
             deleteRecordSafely(acquiredRecordId, ex);
             throw ex;
         }
-        String responseBody = serializeQuietly(result);
-        markCompleted(acquiredRecordId, responseBody);
+        try {
+            String responseBody = serializeQuietly(result);
+            markCompleted(acquiredRecordId, responseBody);
+        } catch (RuntimeException | Error persistEx) {
+            markUncertainSafely(acquiredRecordId, persistEx);
+            throw persistEx;
+        }
         return result;
     }
 
@@ -134,30 +144,53 @@ public class IdempotencyService implements IdempotencyExecutor {
         ));
     }
 
-    private void deleteExpiredRecord(Long recordId, LocalDateTime now) {
+    private void deleteExpiredRecord(Long recordId, String expectedStatus, LocalDateTime now) {
         requiresNewTx.executeWithoutResult(status -> idempotencyRecordMapper.delete(
                 new LambdaQueryWrapper<IdempotencyRecordEntity>()
                         .eq(IdempotencyRecordEntity::getId, recordId)
+                        .eq(IdempotencyRecordEntity::getStatus, expectedStatus)
                         .lt(IdempotencyRecordEntity::getExpiresAt, now)
         ));
     }
 
-    private void markCompleted(Long recordId, String responseBody) {
+    private int markCompleted(Long recordId, String responseBody) {
         LocalDateTime completedExpiresAt = LocalDateTime.now().plusHours(COMPLETED_TTL_HOURS);
-        requiresNewTx.executeWithoutResult(status -> idempotencyRecordMapper.update(
+        Integer updated = requiresNewTx.execute(status -> idempotencyRecordMapper.update(
                 null,
                 new LambdaUpdateWrapper<IdempotencyRecordEntity>()
                         .eq(IdempotencyRecordEntity::getId, recordId)
+                        .eq(IdempotencyRecordEntity::getStatus, STATUS_PROCESSING)
                         .set(IdempotencyRecordEntity::getStatus, STATUS_COMPLETED)
                         .set(IdempotencyRecordEntity::getResponseStatus, 200)
                         .set(IdempotencyRecordEntity::getResponseBody, responseBody)
                         .set(IdempotencyRecordEntity::getExpiresAt, completedExpiresAt)
         ));
+        return updated == null ? 0 : updated;
+    }
+
+    private void markUncertainSafely(Long recordId, Throwable originalError) {
+        try {
+            LocalDateTime uncertainExpiresAt = LocalDateTime.now().plusHours(UNCERTAIN_TTL_HOURS);
+            requiresNewTx.executeWithoutResult(status -> idempotencyRecordMapper.update(
+                    null,
+                    new LambdaUpdateWrapper<IdempotencyRecordEntity>()
+                            .eq(IdempotencyRecordEntity::getId, recordId)
+                            .eq(IdempotencyRecordEntity::getStatus, STATUS_PROCESSING)
+                            .set(IdempotencyRecordEntity::getStatus, STATUS_UNCERTAIN)
+                            .set(IdempotencyRecordEntity::getExpiresAt, uncertainExpiresAt)
+            ));
+        } catch (Throwable markEx) {
+            originalError.addSuppressed(markEx);
+        }
     }
 
     private void deleteRecordSafely(Long recordId, Throwable originalError) {
         try {
-            requiresNewTx.executeWithoutResult(status -> idempotencyRecordMapper.deleteById(recordId));
+            requiresNewTx.executeWithoutResult(status -> idempotencyRecordMapper.delete(
+                    new LambdaQueryWrapper<IdempotencyRecordEntity>()
+                            .eq(IdempotencyRecordEntity::getId, recordId)
+                            .eq(IdempotencyRecordEntity::getStatus, STATUS_PROCESSING)
+            ));
         } catch (Throwable deleteEx) {
             originalError.addSuppressed(deleteEx);
         }

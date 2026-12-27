@@ -1,6 +1,7 @@
 package com.silverescort.ops;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.silverescort.auth.AuthUser;
@@ -59,6 +60,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -536,7 +538,10 @@ class OpsFilePatrolAndAuditIntegrationTest {
                 .andExpect(jsonPath("$.data.lateArrivalCreated").value(0))
                 .andExpect(jsonPath("$.data.milestoneStagnantCreated").value(0))
                 .andExpect(jsonPath("$.data.unreturnedCustodyCreated").value(0))
-                .andExpect(jsonPath("$.data.totalCreated").value(0));
+                .andExpect(jsonPath("$.data.totalCreated").value(0))
+                .andExpect(jsonPath("$.data.lateArrivalScanned").value(0))
+                .andExpect(jsonPath("$.data.milestoneStagnantScanned").value(0))
+                .andExpect(jsonPath("$.data.unreturnedCustodyScanned").value(0));
 
         mockMvc.perform(get("/api/v1/admin/alerts")
                         .param("status", "OPEN")
@@ -824,6 +829,175 @@ class OpsFilePatrolAndAuditIntegrationTest {
                 () -> "reclaimed-after-lease-expiry"
         );
         assertThat(reclaimed).isEqualTo("reclaimed-after-lease-expiry");
+    }
+
+    @Test
+    void shouldMarkUncertainOnPostActionPersistenceFailureAndFenceReclaimedRows() {
+        long userId = 9003L;
+        String path = "/api/v1/orders";
+
+        String uncertainKey = "idem-uncertain-" + shortId();
+        Map<String, Object> uncertainPayload = Map.of("op", "create-order", "amount", 299);
+        AtomicInteger actionExecutions = new AtomicInteger(0);
+        LocalDateTime beforeRun = LocalDateTime.now();
+
+        assertThatThrownBy(() -> idempotencyExecutor.execute(
+                userId,
+                path,
+                uncertainKey,
+                uncertainPayload,
+                Object.class,
+                () -> {
+                    actionExecutions.incrementAndGet();
+                    Map<String, Object> cyclic = new HashMap<>();
+                    cyclic.put("self", cyclic);
+                    return cyclic;
+                }
+        )).isInstanceOf(BizException.class)
+                .extracting(ex -> ((BizException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.INTERNAL_ERROR);
+
+        assertThat(actionExecutions.get()).isEqualTo(1);
+        IdempotencyRecordEntity uncertainRecord = idempotencyRecordMapper.selectOne(
+                new LambdaQueryWrapper<IdempotencyRecordEntity>()
+                        .eq(IdempotencyRecordEntity::getUserId, userId)
+                        .eq(IdempotencyRecordEntity::getRequestPath, path)
+                        .eq(IdempotencyRecordEntity::getIdempotencyKey, uncertainKey)
+        );
+        assertThat(uncertainRecord).isNotNull();
+        assertThat(uncertainRecord.getStatus()).isEqualTo("UNCERTAIN");
+        assertThat(uncertainRecord.getExpiresAt()).isAfter(beforeRun.plusHours(23));
+
+        assertThatThrownBy(() -> idempotencyExecutor.execute(
+                userId,
+                path,
+                uncertainKey,
+                uncertainPayload,
+                Object.class,
+                () -> {
+                    actionExecutions.incrementAndGet();
+                    return "must-not-reexecute";
+                }
+        )).isInstanceOf(BizException.class)
+                .hasMessage("请求可能已执行，请查询结果确认，切勿重复提交")
+                .extracting(ex -> ((BizException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.IDEMPOTENCY_CONFLICT);
+        assertThat(actionExecutions.get()).isEqualTo(1);
+
+        String fenceKey = "idem-fence-" + shortId();
+        Map<String, Object> fencePayload = Map.of("op", "fence-reclaim");
+        AtomicReference<Long> firstRecordId = new AtomicReference<>();
+        AtomicReference<Long> reclaimedRecordId = new AtomicReference<>();
+
+        String staleWorkerReturn = idempotencyExecutor.execute(
+                userId,
+                path,
+                fenceKey,
+                fencePayload,
+                String.class,
+                () -> {
+                    IdempotencyRecordEntity inFlight = idempotencyRecordMapper.selectOne(
+                            new LambdaQueryWrapper<IdempotencyRecordEntity>()
+                                    .eq(IdempotencyRecordEntity::getUserId, userId)
+                                    .eq(IdempotencyRecordEntity::getRequestPath, path)
+                                    .eq(IdempotencyRecordEntity::getIdempotencyKey, fenceKey)
+                    );
+                    assertThat(inFlight).isNotNull();
+                    assertThat(inFlight.getStatus()).isEqualTo("PROCESSING");
+                    firstRecordId.set(inFlight.getId());
+
+                    idempotencyRecordMapper.update(
+                            null,
+                            new LambdaUpdateWrapper<IdempotencyRecordEntity>()
+                                    .eq(IdempotencyRecordEntity::getId, inFlight.getId())
+                                    .set(IdempotencyRecordEntity::getExpiresAt, LocalDateTime.now().minusSeconds(10))
+                    );
+
+                    String newOwnerResult = idempotencyExecutor.execute(
+                            userId,
+                            path,
+                            fenceKey,
+                            fencePayload,
+                            String.class,
+                            () -> "new-owner-result"
+                    );
+                    assertThat(newOwnerResult).isEqualTo("new-owner-result");
+
+                    IdempotencyRecordEntity reclaimedRow = idempotencyRecordMapper.selectOne(
+                            new LambdaQueryWrapper<IdempotencyRecordEntity>()
+                                    .eq(IdempotencyRecordEntity::getUserId, userId)
+                                    .eq(IdempotencyRecordEntity::getRequestPath, path)
+                                    .eq(IdempotencyRecordEntity::getIdempotencyKey, fenceKey)
+                    );
+                    assertThat(reclaimedRow).isNotNull();
+                    assertThat(reclaimedRow.getId()).isNotEqualTo(inFlight.getId());
+                    reclaimedRecordId.set(reclaimedRow.getId());
+
+                    return "stale-worker-result";
+                }
+        );
+        assertThat(staleWorkerReturn).isEqualTo("stale-worker-result");
+
+        IdempotencyRecordEntity afterStaleFinish = idempotencyRecordMapper.selectOne(
+                new LambdaQueryWrapper<IdempotencyRecordEntity>()
+                        .eq(IdempotencyRecordEntity::getUserId, userId)
+                        .eq(IdempotencyRecordEntity::getRequestPath, path)
+                        .eq(IdempotencyRecordEntity::getIdempotencyKey, fenceKey)
+        );
+        assertThat(afterStaleFinish).isNotNull();
+        assertThat(afterStaleFinish.getId()).isEqualTo(reclaimedRecordId.get());
+        assertThat(afterStaleFinish.getId()).isNotEqualTo(firstRecordId.get());
+        assertThat(afterStaleFinish.getStatus()).isEqualTo("COMPLETED");
+        assertThat(afterStaleFinish.getResponseBody()).isEqualTo("\"new-owner-result\"");
+
+        String replayedWinner = idempotencyExecutor.execute(
+                userId,
+                path,
+                fenceKey,
+                fencePayload,
+                String.class,
+                () -> "never-run"
+        );
+        assertThat(replayedWinner).isEqualTo("new-owner-result");
+
+        String statusFenceKey = "idem-status-fence-" + shortId();
+        Map<String, Object> statusFencePayload = Map.of("op", "status-fence");
+        idempotencyExecutor.execute(
+                userId,
+                path,
+                statusFenceKey,
+                statusFencePayload,
+                String.class,
+                () -> {
+                    IdempotencyRecordEntity inFlight = idempotencyRecordMapper.selectOne(
+                            new LambdaQueryWrapper<IdempotencyRecordEntity>()
+                                    .eq(IdempotencyRecordEntity::getUserId, userId)
+                                    .eq(IdempotencyRecordEntity::getRequestPath, path)
+                                    .eq(IdempotencyRecordEntity::getIdempotencyKey, statusFenceKey)
+                    );
+                    assertThat(inFlight).isNotNull();
+                    idempotencyRecordMapper.update(
+                            null,
+                            new LambdaUpdateWrapper<IdempotencyRecordEntity>()
+                                    .eq(IdempotencyRecordEntity::getId, inFlight.getId())
+                                    .set(IdempotencyRecordEntity::getStatus, "COMPLETED")
+                                    .set(IdempotencyRecordEntity::getResponseStatus, 200)
+                                    .set(IdempotencyRecordEntity::getResponseBody, "\"already-finalized\"")
+                                    .set(IdempotencyRecordEntity::getExpiresAt, LocalDateTime.now().plusHours(24))
+                    );
+                    return "stale-same-id-overwrite";
+                }
+        );
+
+        IdempotencyRecordEntity statusFencedRow = idempotencyRecordMapper.selectOne(
+                new LambdaQueryWrapper<IdempotencyRecordEntity>()
+                        .eq(IdempotencyRecordEntity::getUserId, userId)
+                        .eq(IdempotencyRecordEntity::getRequestPath, path)
+                        .eq(IdempotencyRecordEntity::getIdempotencyKey, statusFenceKey)
+        );
+        assertThat(statusFencedRow).isNotNull();
+        assertThat(statusFencedRow.getStatus()).isEqualTo("COMPLETED");
+        assertThat(statusFencedRow.getResponseBody()).isEqualTo("\"already-finalized\"");
     }
 
     private String uploadPngAndReturnFileName(String token, byte[] pngBytes) throws Exception {

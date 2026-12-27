@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Service
 public class CustodyChainService {
@@ -218,8 +219,22 @@ public class CustodyChainService {
             }
         }
 
+        Set<Long> existingItemIds = items.stream()
+                .map(CustodyItemEntity::getId)
+                .collect(Collectors.toSet());
+
         Map<Long, Set<CustodyChainAction>> actionsByItemId = new HashMap<>();
         for (CustodyChainLogEntity block : blocks) {
+            if (!existingItemIds.contains(block.getItemId())) {
+                return new CustodyChainVerifyResponse(
+                        orderId,
+                        false,
+                        blocks.size(),
+                        block.getSeqNo(),
+                        "存证链存在缺失或孤立托管物件记录: itemId=" + block.getItemId(),
+                        blockResponses
+                );
+            }
             actionsByItemId
                     .computeIfAbsent(block.getItemId(), key -> EnumSet.noneOf(CustodyChainAction.class))
                     .add(block.getAction());
@@ -249,6 +264,18 @@ public class CustodyChainService {
                         blocks.size(),
                         blocks.size() + 1,
                         "存证链缺失交接确认区块: itemId=" + item.getId(),
+                        blockResponses
+                );
+            }
+            if ((status == CustodyItemStatus.RETURNED
+                    || (item.getReturnCode() != null && !item.getReturnCode().isBlank()))
+                    && !itemActions.contains(CustodyChainAction.RETURN_CODE_ISSUED)) {
+                return new CustodyChainVerifyResponse(
+                        orderId,
+                        false,
+                        blocks.size(),
+                        blocks.size() + 1,
+                        "存证链缺失归还核销码签发区块: itemId=" + item.getId(),
                         blockResponses
                 );
             }

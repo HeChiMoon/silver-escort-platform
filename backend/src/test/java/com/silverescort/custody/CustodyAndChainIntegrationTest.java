@@ -818,6 +818,76 @@ class CustodyAndChainIntegrationTest {
     }
 
     @Test
+    void shouldDetectMissingReturnCodeIssuedBlockAndOrphanForeignItemBlock() {
+        TestFixture f = createFixture(OrderStatus.IN_SERVICE);
+        AuthUser escortUser = toAuthUser(f.escort);
+        AuthUser familyUser = toAuthUser(f.family);
+
+        CustodyItemResponse item = custodyService.registerItem(
+                f.order.getId(),
+                new RegisterCustodyItemRequest(
+                        CustodyItemType.MEDICAL_INSURANCE_CARD,
+                        "归还签发校验医保卡",
+                        "测试归还码签发完整性",
+                        "/api/v1/files/ret-code-check.jpg",
+                        HashUtils.sha256Hex("ret-code-check")
+                ),
+                escortUser
+        );
+        custodyService.confirmHandover(
+                f.order.getId(),
+                item.id(),
+                new ConfirmHandoverRequest(item.handoverCode(), null, null),
+                familyUser
+        );
+        custodyService.requestReturn(
+                f.order.getId(),
+                item.id(),
+                new RequestReturnRequest("/api/v1/files/ret-code-req.jpg", HashUtils.sha256Hex("ret-code-req")),
+                escortUser
+        );
+        assertThat(custodyChainService.verifyChain(f.order.getId()).valid()).isTrue();
+
+        jdbcTemplate.update(
+                "DELETE FROM custody_chain_logs WHERE order_id = ? AND action = 'RETURN_CODE_ISSUED'",
+                f.order.getId()
+        );
+        CustodyChainVerifyResponse missingReturnCodeBlock = custodyChainService.verifyChain(f.order.getId());
+        assertThat(missingReturnCodeBlock.valid()).isFalse();
+        assertThat(missingReturnCodeBlock.totalBlocks()).isEqualTo(2);
+        assertThat(missingReturnCodeBlock.brokenSeqNo()).isEqualTo(3);
+        assertThat(missingReturnCodeBlock.reason()).isEqualTo("存证链缺失归还核销码签发区块: itemId=" + item.id());
+
+        TestFixture orderA = createFixture(OrderStatus.IN_SERVICE);
+        TestFixture orderB = createFixture(OrderStatus.IN_SERVICE);
+        CustodyItemResponse itemA = custodyService.registerItem(
+                orderA.order.getId(),
+                new RegisterCustodyItemRequest(CustodyItemType.ID_CARD, "订单A身份证", null, null, null),
+                toAuthUser(orderA.escort)
+        );
+        CustodyItemResponse itemB = custodyService.registerItem(
+                orderB.order.getId(),
+                new RegisterCustodyItemRequest(CustodyItemType.ID_CARD, "订单B身份证", null, null, null),
+                toAuthUser(orderB.escort)
+        );
+        assertThat(itemA.id()).isNotEqualTo(itemB.id());
+
+        custodyChainService.appendBlock(
+                orderA.order.getId(),
+                itemB.id(),
+                CustodyChainAction.CREATED,
+                orderA.escort.getId(),
+                null,
+                "foreign-item-block"
+        );
+        CustodyChainVerifyResponse orphanBlockResult = custodyChainService.verifyChain(orderA.order.getId());
+        assertThat(orphanBlockResult.valid()).isFalse();
+        assertThat(orphanBlockResult.totalBlocks()).isEqualTo(2);
+        assertThat(orphanBlockResult.brokenSeqNo()).isEqualTo(2);
+        assertThat(orphanBlockResult.reason()).isEqualTo("存证链存在缺失或孤立托管物件记录: itemId=" + itemB.id());
+    }
+
+    @Test
     void shouldNotEmitSseEventsWhenCustodyTransactionRollsBack() throws Exception {
         TestFixture f = createFixture(OrderStatus.IN_SERVICE);
         AuthUser escortUser = toAuthUser(f.escort);

@@ -13,6 +13,12 @@
         FROM escort_orders o
         WHERE o.status = 'ACCEPTED'
           AND o.appointment_time &lt; #{cutoff}
+          AND NOT EXISTS (
+              SELECT 1
+              FROM order_alerts a
+              WHERE a.order_id = o.id
+                AND a.alert_type = 'LATE_ARRIVAL'
+          )
         ORDER BY o.id ASC
         LIMIT 500
     </select>
@@ -32,6 +38,12 @@
         ) m ON m.order_id = o.id
         WHERE o.status IN ('ARRIVED', 'IN_SERVICE')
           AND COALESCE(m.last_milestone_at, o.arrived_at, o.accepted_at, o.created_at) &lt; #{cutoff}
+          AND NOT EXISTS (
+              SELECT 1
+              FROM order_alerts a
+              WHERE a.order_id = o.id
+                AND a.alert_type = 'MILESTONE_STAGNANT'
+          )
         ORDER BY o.id ASC
         LIMIT 500
     </select>
@@ -59,6 +71,12 @@
             )
             OR o.appointment_time &lt; #{cutoff}
         )
+          AND NOT EXISTS (
+              SELECT 1
+              FROM order_alerts a
+              WHERE a.order_id = o.id
+                AND a.alert_type = 'UNRETURNED_CUSTODY'
+          )
         ORDER BY o.id ASC
         LIMIT 500
     </select>
