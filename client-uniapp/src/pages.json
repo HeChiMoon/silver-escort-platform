@@ -1,0 +1,17 @@
+{
+  "pages": [
+    { "path": "pages/login/index", "style": { "navigationBarTitleText": "银发陪诊" } },
+    { "path": "pages/family/orders", "style": { "navigationBarTitleText": "我的订单" } },
+    { "path": "pages/family/elders", "style": { "navigationBarTitleText": "老人档案" } },
+    { "path": "pages/family/create-order", "style": { "navigationBarTitleText": "预约下单" } },
+    { "path": "pages/escort/hall", "style": { "navigationBarTitleText": "抢单大厅" } },
+    { "path": "pages/escort/tasks", "style": { "navigationBarTitleText": "我的任务" } },
+    { "path": "pages/escort/profile", "style": { "navigationBarTitleText": "资质认证" } },
+    { "path": "pages/order/detail", "style": { "navigationBarTitleText": "订单跟踪" } }
+  ],
+  "globalStyle": {
+    "navigationBarTextStyle": "white",
+    "navigationBarBackgroundColor": "#0F766E",
+    "backgroundColor": "#F7F9F8"
+  }
+}

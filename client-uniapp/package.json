@@ -1,0 +1,30 @@
+{
+  "name": "silver-escort-client",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev:h5": "uni",
+    "build:h5": "uni build",
+    "build:mp-weixin": "uni build -p mp-weixin",
+    "test": "vitest run",
+    "typecheck": "vue-tsc --noEmit"
+  },
+  "dependencies": {
+    "@dcloudio/uni-app": "3.0.0-4020920240930001",
+    "@dcloudio/uni-components": "3.0.0-4020920240930001",
+    "@dcloudio/uni-h5": "3.0.0-4020920240930001",
+    "@dcloudio/uni-mp-weixin": "3.0.0-4020920240930001",
+    "jsqr": "1.4.0",
+    "pinia": "2.1.7",
+    "vue": "3.4.21"
+  },
+  "devDependencies": {
+    "@dcloudio/types": "3.4.11",
+    "@dcloudio/vite-plugin-uni": "3.0.0-4020920240930001",
+    "@types/node": "22.15.3",
+    "typescript": "5.4.5",
+    "vite": "5.2.8",
+    "vitest": "1.6.1",
+    "vue-tsc": "2.0.29"
+  }
+}
