@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import Screen from '../../components/Screen.vue'
@@ -69,7 +69,7 @@ async function create() {
     </view>
     <view class="panel stack">
       <text class="heading">2. 医院与时间</text>
-      <view class="grid"><button v-for="(item, index) in hospitals" :key="item.label" :class="['act', { soft: hospital !== index }]" @click="hospital = index">{{ item.label }}</button></view>
+      <view class="hospital-grid"><button v-for="(item, index) in hospitals" :key="item.label" :class="['act', { soft: hospital !== index }]" @click="hospital = index">{{ item.label }}</button></view>
       <label class="field">就诊科室<input v-model="department" class="input" maxlength="128" placeholder="如：眼科" /></label>
       <view class="grid">
         <picker mode="date" :value="date" @change="date = $event.detail.value"><view class="act soft">{{ date || '选择预约日期' }}</view></picker>
@@ -78,10 +78,12 @@ async function create() {
     </view>
     <view class="panel stack">
       <text class="heading">3. 服务套餐</text>
-      <view class="grid"><button v-for="item in packages" :key="item.type" :class="['act', { soft: packageType !== item.type }]" @click="packageType = item.type">{{ item.label }} · ¥{{ item.price }}</button></view>
+      <view class="package-grid"><button v-for="item in packages" :key="item.type" :class="['act', { soft: packageType !== item.type }]" @click="packageType = item.type">{{ item.label }} · ¥{{ item.price }}</button></view>
       <label class="field">服务备注（选填）<textarea v-model="note" class="textarea" maxlength="500" placeholder="如：需要在医院南门会合" /></label>
       <view v-if="error" class="notice warning">{{ error }}</view>
       <button class="act wide" :disabled="busy || !elders.length" @click="create">提交预约</button>
     </view>
   </Screen>
 </template>
+
+

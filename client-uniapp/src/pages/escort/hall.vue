@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { authApi, orderApi } from '../../api/services'
@@ -61,21 +61,21 @@ async function grab(id: number) {
 <template>
   <Screen title="抢单大厅" eyebrow="陪诊员端 · 杭州服务" hint="接单前仅展示脱敏的老人照护信息。">
     <RoleNav role="ESCORT" active="hall" />
-    <view v-if="loaded" :class="['notice', { warning: audit !== 'APPROVED' }]">
-      <text class="subheading">资质：{{ audit ? auditLabel[audit] : '未提交' }}</text>
+    <view v-if="loaded" :class="['notice audit-banner', { warning: audit !== 'APPROVED' }]">
+      <text class="subheading">{{ audit === 'APPROVED' ? '✓ 资质已通过' : audit === 'PENDING' ? '◷ 资质审核中' : '! 资质暂不可接单' }}</text>
       <text class="hint">{{ audit === 'APPROVED' ? '您可以查看并承接待服务订单。' : '只有资质通过审核后才能抢单。' }}</text>
       <button v-if="audit !== 'APPROVED'" class="act quiet" @click="profile">查看资质认证</button>
     </view>
     <view v-if="error" class="notice warning">{{ error }} <button class="act quiet" @click="load()">刷新大厅</button></view>
     <view v-else-if="busy && !result" class="notice">正在读取大厅…</view>
     <view v-else-if="result && !result.records.length" class="notice">暂无可抢订单 <button class="act quiet" @click="load()">刷新</button></view>
-    <view v-for="order in result?.records" :key="order.orderId" class="panel stack">
+    <view v-for="order in result?.records" :key="order.orderId" class="panel stack grab-card">
       <view class="row spread"><text class="subheading">{{ order.hospitalName }}</text><text class="pill">{{ order.packageDisplayName }}</text></view>
       <text>{{ order.departmentName || '科室未填写' }} · {{ dateTime(order.appointmentTime) }}</text>
-      <text class="hint">老人：{{ order.elderAge ? `${order.elderAge} 岁` : '年龄未显示' }} · {{ order.elderPhoneMasked || '未留电话' }}</text>
+      <text class="hint">◉ 老人：{{ order.elderAge ? `${order.elderAge} 岁` : '年龄未显示' }} · {{ order.elderPhoneMasked || '未留电话' }}</text>
       <text v-if="order.careTags" class="hint">照护标签：{{ order.careTags }}</text>
       <text v-if="order.mobilityNote" class="hint">行动说明：{{ order.mobilityNote }}</text>
-      <view class="row spread"><text class="price">{{ money(order.baseAmount) }}</text><button class="act" :disabled="busy || !!grabbing" @click="grab(order.orderId)">立即抢单</button></view>
+      <view class="row spread"><text class="price">{{ money(order.baseAmount) }}</text><button class="act wide" :disabled="busy || !!grabbing" @click="grab(order.orderId)">立即抢单</button></view>
     </view>
     <view v-if="result && result.pages > 1" class="row spread">
       <button class="act quiet" :disabled="busy || !!grabbing || result.page <= 1" @click="load(result.page - 1)">上一页</button>
@@ -84,3 +84,4 @@ async function grab(id: number) {
     </view>
   </Screen>
 </template>
+

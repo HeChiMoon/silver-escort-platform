@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { ref, watch } from 'vue'
 import type { OrderStatus, OrderSummary, PageResult } from '../api/models'
 import { orderApi } from '../api/services'
@@ -39,13 +39,13 @@ watch(() => props.revision, revision => { if (revision) void load() }, { immedia
   <view v-if="revision">
     <view class="panel row">
       <button :class="['act', { soft: status }]" @click="filter()">全部</button>
-      <button v-for="value in statuses" :key="value" :class="['act', { soft: status !== value }]" @click="filter(value)">{{ orderLabel[value] }}</button>
+      <button v-for="value in statuses" :key="value" :class="['act', { soft: status !== value }]" @click="filter(value)">{{ `◉ ${orderLabel[value]}` }}</button>
     </view>
     <view v-if="error" class="notice warning">{{ error }} <button class="act quiet" @click="load()">重试</button></view>
     <view v-else-if="busy && !result" class="notice">正在读取订单…</view>
     <view v-else-if="result && !result.records.length" class="notice">暂无符合条件的订单</view>
-    <view v-for="order in result?.records" :key="order.orderId" class="panel stack">
-      <view class="row spread"><text class="subheading">{{ order.hospitalName }}</text><text class="pill">{{ orderLabel[order.status] }}</text></view>
+    <view v-for="order in result?.records" :key="order.orderId" class="panel stack order-card">
+      <view class="row spread"><text class="subheading">{{ order.hospitalName }}</text><text class="pill">{{ `◉ ${orderLabel[order.status]}` }}</text></view>
       <text>{{ order.departmentName || '科室未填写' }} · {{ order.packageDisplayName }}</text>
       <text class="hint">预约：{{ dateTime(order.appointmentTime) }}</text>
       <text class="hint">老人：{{ order.elderName || '未显示' }} · {{ order.elderPhoneMasked || '未留电话' }}</text>
@@ -58,3 +58,4 @@ watch(() => props.revision, revision => { if (revision) void load() }, { immedia
     </view>
   </view>
 </template>
+

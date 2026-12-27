@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { Milestone, MilestoneType, OrderStatus, Upload } from '../api/models'
 import type { forOrder } from '../api/services'
@@ -34,14 +34,14 @@ async function checkIn() {
 
 <template>
   <view class="panel stack">
-    <view class="row spread"><text class="subheading">履约时间轴</text><text class="pill">{{ mode === 'sse' ? 'SSE 实时推送' : mode === 'poll' ? '增量轮询' : '正在连接' }}</text></view>
+    <view class="row spread"><text class="subheading">履约时间轴</text><text class="pill">{{ mode === 'sse' ? '● SSE 实时同步' : mode === 'poll' ? '● 增量轮询同步' : '◷ 正在连接' }}</text></view>
     <text v-if="syncError" class="hint">进度同步暂不可用：{{ syncError }}</text>
     <text v-if="!milestones.length" class="hint">尚未记录履约节点。</text>
-    <view v-for="row in milestones" :key="row.id" class="stack divider">
+    <view v-for="row in milestones" :key="row.id" class="stack divider milestone-row"><text class="timeline-dot">✓</text>
       <view class="row spread"><text class="subheading">{{ milestoneLabel[row.milestoneType] }}</text><text>{{ dateTime(row.occurredAt) }}</text></view>
       <text v-if="row.actorDisplayName || row.remark" class="hint">{{ row.actorDisplayName }} {{ row.remark }}</text>
       <image v-if="protectedPhoto(row.photoUrl)" :src="protectedPhoto(row.photoUrl)" class="photo" mode="aspectFit" />
-      <text v-if="row.photoSha256" class="hash">SHA-256 {{ row.photoSha256 }}</text>
+      <text v-if="row.photoSha256" class="hash">🔒 SHA-256 存证指纹：{{ row.photoSha256 }}</text>
     </view>
     <view v-if="escort && remaining.length" class="stack divider">
       <text class="subheading">节点打卡</text>
@@ -53,3 +53,4 @@ async function checkIn() {
     </view>
   </view>
 </template>
+

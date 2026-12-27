@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import { streamUrl } from '../../api/http'
@@ -166,7 +166,7 @@ onUnload(stop)
         <text v-if="displayOrder.escortDisplayName" class="hint">陪诊员：{{ displayOrder.escortDisplayName }} · {{ displayOrder.escortPhoneMasked || '未留电话' }}</text>
         <text v-if="displayOrder.careTags" class="hint">照护标签：{{ displayOrder.careTags }}</text>
         <text v-if="displayOrder.serviceNote" class="hint">预约备注：{{ displayOrder.serviceNote }}</text>
-        <view class="row spread divider"><text>基础 {{ money(displayOrder.baseAmount) }} · 已确认增项 {{ money(displayOrder.extraAmount) }}</text><text class="price">{{ money(displayOrder.totalAmount) }}</text></view>
+        <view class="fee-strip"><text>基础 {{ money(displayOrder.baseAmount) }} + 增项 {{ money(displayOrder.extraAmount) }} = 总计</text><text class="price">{{ money(displayOrder.totalAmount) }}</text></view>
       </view>
       <ProgressTimeline :api="api" :escort="escort" :milestones="milestones" :status="displayOrder.status" :mode="mode" :sync-error="syncError" @checked="checked" />
       <view v-if="supportingError" class="notice warning">{{ supportingError }}</view>
@@ -176,3 +176,4 @@ onUnload(stop)
     </template>
   </Screen>
 </template>
+

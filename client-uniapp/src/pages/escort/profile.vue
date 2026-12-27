@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { choosePhoto, protectedPhoto, uploadPhoto } from '../../api/http'
@@ -61,8 +61,8 @@ const submit = () => run(async () => {
 <template>
   <Screen title="资质认证" eyebrow="陪诊员端 · 服务资质" hint="审核通过后才能承接订单，请提供真实资质资料。">
     <RoleNav role="ESCORT" active="profile" />
-    <view v-if="loaded" class="notice">
-      <text class="subheading">{{ profile ? auditLabel[profile.auditStatus] : '尚未提交资质' }}</text>
+    <view v-if="loaded" class="notice seal-card">
+      <text class="subheading">{{ profile ? `✓ ${auditLabel[profile.auditStatus]}` : '◷ 尚未提交资质' }}</text>
       <text v-if="profile?.idCardMasked" class="hint">证件号：{{ profile.idCardMasked }}</text>
       <text v-if="profile?.auditRemark" class="hint">审核说明：{{ profile.auditRemark }}</text>
     </view>
@@ -80,3 +80,4 @@ const submit = () => run(async () => {
     </view>
   </Screen>
 </template>
+

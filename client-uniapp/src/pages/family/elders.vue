@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { reactive, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { elderApi } from '../../api/services'
@@ -93,13 +93,13 @@ async function remove(elder: Elder) {
     <view v-else>
       <view class="panel"><button class="act wide" @click="edit()">＋ 新增老人档案</button></view>
       <view v-if="loaded && !records.length" class="notice">暂无档案。新增后即可预约陪诊。</view>
-      <view v-for="elder in records" :key="elder.id" class="panel stack">
-        <text class="subheading">{{ elder.name }} · {{ elder.age }} 岁</text>
-        <text class="hint">联系电话：{{ elder.phoneMasked }}</text>
-        <text v-if="elder.careTags" class="hint">照护标签：{{ elder.careTags }}</text>
+      <view v-for="elder in records" :key="elder.id" class="panel stack elder-card">
+        <view class="row"><view class="avatar">{{ elder.name.slice(0, 1) }}</view><view><text class="subheading">{{ elder.name }} · {{ elder.age }} 岁</text><text class="hint">联系电话：{{ elder.phoneMasked }}</text></view></view>
+        <view v-if="elder.careTags" class="row tag-row"><text v-for="tag in elder.careTags.split(/[、,，]/)" :key="tag" class="care-tag">♥ {{ tag }}</text></view>
         <text v-if="elder.mobilityNote" class="hint">{{ elder.mobilityNote }}</text>
         <view class="row"><button class="act soft" :disabled="busy" @click="edit(elder)">编辑</button><button class="act danger" :disabled="busy" @click="remove(elder)">删除</button></view>
       </view>
     </view>
   </Screen>
 </template>
+

@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { reactive, ref } from 'vue'
 import type { ChargeStatus, ExtraCharge, Upload } from '../api/models'
 import type { forOrder } from '../api/services'
@@ -46,12 +46,12 @@ function review(id: number, decision: 'approve' | 'reject') {
 
 <template>
   <view class="panel stack">
-    <text class="heading">费用增项</text>
+    <text class="heading">费用增项</text><view class="fee-strip"><text>基础 + 增项 = 总计</text><text class="hint">每笔增项都需家属确认</text></view>
     <text class="hint">仅家属确认同意的增项计入订单总金额。</text>
     <text v-if="error" class="notice warning">{{ error }}</text>
     <text v-if="!charges.length" class="hint">暂无增项。</text>
     <view v-for="charge in charges" :key="charge.id" class="stack divider">
-      <view class="row spread"><text class="price">{{ money(charge.amount) }}</text><text class="pill">{{ labels[charge.status] }}</text></view>
+      <view class="row spread"><text class="price">{{ money(charge.amount) }}</text><text class="pill">{{ charge.status === 'APPROVED' ? '✓ 已同意' : charge.status === 'REJECTED' ? '× 已拒绝' : '◷ 待确认' }}</text></view>
       <text>{{ charge.reason }}</text>
       <image v-if="protectedPhoto(charge.evidencePhotoUrl)" :src="protectedPhoto(charge.evidencePhotoUrl)" class="photo" mode="aspectFit" />
       <text v-if="charge.reviewRemark" class="hint">家属备注：{{ charge.reviewRemark }}</text>
@@ -72,3 +72,4 @@ function review(id: number, decision: 'approve' | 'reject') {
     </view>
   </view>
 </template>
+

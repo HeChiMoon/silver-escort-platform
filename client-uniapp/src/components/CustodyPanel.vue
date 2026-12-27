@@ -1,4 +1,4 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import type { ChainResult, CustodyItem, CustodyType, Upload } from '../api/models'
 import type { forOrder } from '../api/services'
@@ -76,12 +76,12 @@ const copy = (code: string) => uni.setClipboardData({ data: code })
 
 <template>
   <view class="panel stack">
-    <text class="heading">重要物件交接与归还</text>
+    <text class="heading">重要物件交接与归还</text><view class="seal-card"><text class="subheading">🔗 SHA-256 存证链一键验真</text><text class="hint">区块按前后哈希互锁，校验通过后显示可信印章。</text></view>
     <text class="hint">请当面核对物件后再输入核销码。核销码仅用于本次交还，不要公开转发。</text>
     <text v-if="error" class="notice warning">{{ error }}</text>
     <text v-if="!items.length" class="hint">暂无托管物件。</text>
     <view v-for="item in items" :key="item.id" class="stack divider">
-      <view class="row spread"><text class="subheading">{{ item.itemName }} · {{ custodyLabel[item.itemType] }}</text><text class="pill">{{ custodyStatus[item.status] }}</text></view>
+      <view class="row spread"><text class="subheading">{{ item.itemName }} · {{ custodyLabel[item.itemType] }}</text><text class="pill">{{ item.status === 'PENDING_HANDOVER' ? '◷ 待交接' : item.status === 'IN_CUSTODY' ? '▣ 托管中' : '✓ 已归还' }}</text></view>
       <text v-if="item.description" class="hint">{{ item.description }}</text>
       <text v-if="item.handoverConfirmedAt" class="hint">交接：{{ dateTime(item.handoverConfirmedAt) }}</text>
       <text v-if="item.returnConfirmedAt" class="hint">归还：{{ dateTime(item.returnConfirmedAt) }}</text>
@@ -121,10 +121,11 @@ const copy = (code: string) => uni.setClipboardData({ data: code })
       <button class="act soft" :disabled="verifying" @click="verify">一键校验 SHA-256 存证链</button>
       <text v-if="verifyError" class="notice warning">{{ verifyError }}</text>
       <view v-if="chain" :class="['notice', { warning: !chain.valid }]">
-        <text class="subheading">{{ !chain.valid ? '校验未通过' : chain.totalBlocks ? '校验通过' : '暂无存证区块' }}</text>
-        <text class="hint">共 {{ chain.totalBlocks }} 个区块<span v-if="chain.brokenSeqNo"> · 异常区块 #{{ chain.brokenSeqNo }}</span></text>
+        <text class="subheading">{{ !chain.valid ? '✕ 校验未通过' : chain.totalBlocks ? '✓ 校验通过' : '◷ 暂无存证区块' }}</text>
+        <text class="hint">区块链：#1 → #{{ chain.totalBlocks }}<span v-if="chain.brokenSeqNo"> · ✕ 异常区块 #{{ chain.brokenSeqNo }}</span></text>
         <text v-if="chain.reason" class="hint">{{ chain.reason }}</text>
       </view>
     </view>
   </view>
 </template>
+
