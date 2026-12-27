@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper
+        PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.silverescort.ops.mapper.OpsPatrolMapper">
+
+    <select id="findLateArrivalOrders" resultType="com.silverescort.ops.dto.PatrolOrderCandidate">
+        SELECT id AS order_id,
+               order_no AS order_no,
+               hospital_name AS hospital_name,
+               appointment_time AS appointment_time,
+               status AS order_status
+        FROM escort_orders
+        WHERE status = 'ACCEPTED'
+          AND appointment_time &lt; #{cutoff}
+        ORDER BY id ASC
+    </select>
+
+    <select id="findMilestoneStagnantOrders" resultType="com.silverescort.ops.dto.PatrolOrderCandidate">
+        SELECT o.id AS order_id,
+               o.order_no AS order_no,
+               o.hospital_name AS hospital_name,
+               o.appointment_time AS appointment_time,
+               o.status AS order_status,
+               COALESCE(m.last_milestone_at, o.arrived_at, o.accepted_at, o.created_at) AS last_activity_at
+        FROM escort_orders o
+        LEFT JOIN (
+            SELECT order_id, MAX(occurred_at) AS last_milestone_at
+            FROM order_milestones
+            GROUP BY order_id
+        ) m ON m.order_id = o.id
+        WHERE o.status IN ('ARRIVED', 'IN_SERVICE')
+          AND COALESCE(m.last_milestone_at, o.arrived_at, o.accepted_at, o.created_at) &lt; #{cutoff}
+        ORDER BY o.id ASC
+    </select>
+
+    <select id="findUnreturnedCustodyOrders" resultType="com.silverescort.ops.dto.PatrolOrderCandidate">
+        SELECT o.id AS order_id,
+               o.order_no AS order_no,
+               o.hospital_name AS hospital_name,
+               o.appointment_time AS appointment_time,
+               o.status AS order_status,
+               c.unreturned_count AS unreturned_count
+        FROM escort_orders o
+        INNER JOIN (
+            SELECT order_id, COUNT(*) AS unreturned_count
+            FROM custody_items
+            WHERE status = 'IN_CUSTODY'
+            GROUP BY order_id
+        ) c ON c.order_id = o.id
+        WHERE (
+            EXISTS (
+                SELECT 1
+                FROM order_milestones om
+                WHERE om.order_id = o.id
+                  AND om.milestone_type = 'ESCORT_FINISHED'
+            )
+            OR o.appointment_time &lt; #{cutoff}
+        )
+        ORDER BY o.id ASC
+    </select>
+
+    <select id="countEscortsByAuditStatus" resultType="com.silverescort.ops.dto.StatusCountRow">
+        SELECT audit_status AS status_key,
+               COUNT(*) AS total_count
+        FROM escort_profiles
+        GROUP BY audit_status
+    </select>
+
+    <select id="countOrdersByStatus" resultType="com.silverescort.ops.dto.StatusCountRow">
+        SELECT status AS status_key,
+               COUNT(*) AS total_count
+        FROM escort_orders
+        GROUP BY status
+    </select>
+
+    <select id="countOpenAlerts" resultType="long">
+        SELECT COUNT(*)
+        FROM order_alerts
+        WHERE status = 'OPEN'
+    </select>
+
+    <select id="countUnreturnedCustodyItems" resultType="long">
+        SELECT COUNT(*)
+        FROM custody_items
+        WHERE status = 'IN_CUSTODY'
+    </select>
+
+    <select id="countOrdersByHospital" resultType="com.silverescort.ops.dto.HospitalOrderCountRow">
+        SELECT hospital_name AS hospital_name,
+               COUNT(*) AS order_count
+        FROM escort_orders
+        GROUP BY hospital_name
+        ORDER BY COUNT(*) DESC, hospital_name ASC
+    </select>
+
+</mapper>
