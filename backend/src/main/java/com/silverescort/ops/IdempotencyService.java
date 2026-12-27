@@ -104,12 +104,16 @@ public class IdempotencyService implements IdempotencyExecutor {
             deleteRecordSafely(acquiredRecordId, ex);
             throw ex;
         }
+        int updated;
         try {
             String responseBody = serializeQuietly(result);
-            markCompleted(acquiredRecordId, responseBody);
+            updated = markCompleted(acquiredRecordId, responseBody);
         } catch (RuntimeException | Error persistEx) {
             markUncertainSafely(acquiredRecordId, persistEx);
             throw persistEx;
+        }
+        if (updated != 1) {
+            throw new BizException(ErrorCode.IDEMPOTENCY_CONFLICT, "幂等记录状态已变更，请查询结果确认");
         }
         return result;
     }

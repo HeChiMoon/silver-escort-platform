@@ -889,7 +889,7 @@ class OpsFilePatrolAndAuditIntegrationTest {
         AtomicReference<Long> firstRecordId = new AtomicReference<>();
         AtomicReference<Long> reclaimedRecordId = new AtomicReference<>();
 
-        String staleWorkerReturn = idempotencyExecutor.execute(
+        assertThatThrownBy(() -> idempotencyExecutor.execute(
                 userId,
                 path,
                 fenceKey,
@@ -935,8 +935,9 @@ class OpsFilePatrolAndAuditIntegrationTest {
 
                     return "stale-worker-result";
                 }
-        );
-        assertThat(staleWorkerReturn).isEqualTo("stale-worker-result");
+        )).isInstanceOf(BizException.class)
+                .extracting(ex -> ((BizException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.IDEMPOTENCY_CONFLICT);
 
         IdempotencyRecordEntity afterStaleFinish = idempotencyRecordMapper.selectOne(
                 new LambdaQueryWrapper<IdempotencyRecordEntity>()
@@ -962,7 +963,7 @@ class OpsFilePatrolAndAuditIntegrationTest {
 
         String statusFenceKey = "idem-status-fence-" + shortId();
         Map<String, Object> statusFencePayload = Map.of("op", "status-fence");
-        idempotencyExecutor.execute(
+        assertThatThrownBy(() -> idempotencyExecutor.execute(
                 userId,
                 path,
                 statusFenceKey,
@@ -987,7 +988,9 @@ class OpsFilePatrolAndAuditIntegrationTest {
                     );
                     return "stale-same-id-overwrite";
                 }
-        );
+        )).isInstanceOf(BizException.class)
+                .extracting(ex -> ((BizException) ex).getErrorCode())
+                .isEqualTo(ErrorCode.IDEMPOTENCY_CONFLICT);
 
         IdempotencyRecordEntity statusFencedRow = idempotencyRecordMapper.selectOne(
                 new LambdaQueryWrapper<IdempotencyRecordEntity>()
