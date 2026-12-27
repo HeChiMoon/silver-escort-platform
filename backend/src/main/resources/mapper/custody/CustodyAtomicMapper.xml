@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.silverescort.custody.mapper.CustodyAtomicMapper">
+
+    <resultMap id="CustodyChainLogResultMap" type="com.silverescort.domain.entity.CustodyChainLogEntity">
+        <id column="id" property="id"/>
+        <result column="order_id" property="orderId"/>
+        <result column="item_id" property="itemId"/>
+        <result column="seq_no" property="seqNo"/>
+        <result column="action" property="action"/>
+        <result column="actor_user_id" property="actorUserId"/>
+        <result column="photo_sha256" property="photoSha256"/>
+        <result column="payload_summary" property="payloadSummary"/>
+        <result column="prev_hash" property="prevHash"/>
+        <result column="current_hash" property="currentHash"/>
+        <result column="recorded_at_ms" property="recordedAtMs"/>
+        <result column="created_at" property="createdAt"/>
+    </resultMap>
+
+    <select id="lockOrderForCustodyChain" resultType="java.lang.Long">
+        SELECT id
+        FROM escort_orders
+        WHERE id = #{orderId}
+        FOR UPDATE
+    </select>
+
+    <select id="findLatestChainLog" resultMap="CustodyChainLogResultMap">
+        SELECT id,
+               order_id,
+               item_id,
+               seq_no,
+               action,
+               actor_user_id,
+               photo_sha256,
+               payload_summary,
+               prev_hash,
+               current_hash,
+               recorded_at_ms,
+               created_at
+        FROM custody_chain_logs
+        WHERE order_id = #{orderId}
+        ORDER BY seq_no DESC
+        LIMIT 1
+        FOR UPDATE
+    </select>
+
+    <update id="reissueHandoverCodeAtomically">
+        UPDATE custody_items
+        SET handover_code = #{handoverCode},
+            handover_code_expires_at = #{expiresAt},
+            version = version + 1,
+            updated_at = #{updatedAt}
+        WHERE id = #{itemId}
+          AND order_id = #{orderId}
+          AND status = 'PENDING_HANDOVER'
+          AND version = #{expectedVersion}
+    </update>
+
+    <update id="confirmHandoverAtomically">
+        UPDATE custody_items
+        SET status = 'IN_CUSTODY',
+            handover_code = NULL,
+            handover_confirmed_at = #{confirmedAt},
+            handover_confirmed_by = #{confirmedBy},
+            handover_photo_url = COALESCE(#{photoUrl,jdbcType=VARCHAR}, handover_photo_url),
+            handover_photo_sha256 = COALESCE(#{photoSha256,jdbcType=VARCHAR}, handover_photo_sha256),
+            version = version + 1,
+            updated_at = #{confirmedAt}
+        WHERE id = #{itemId}
+          AND order_id = #{orderId}
+          AND status = 'PENDING_HANDOVER'
+          AND handover_code = #{handoverCode}
+          AND handover_code_expires_at &gt;= #{confirmedAt}
+          AND version = #{expectedVersion}
+    </update>
+
+    <update id="requestReturnAtomically">
+        UPDATE custody_items
+        SET return_code = #{returnCode},
+            return_code_expires_at = #{expiresAt},
+            return_photo_url = COALESCE(#{photoUrl,jdbcType=VARCHAR}, return_photo_url),
+            return_photo_sha256 = COALESCE(#{photoSha256,jdbcType=VARCHAR}, return_photo_sha256),
+            version = version + 1,
+            updated_at = #{updatedAt}
+        WHERE id = #{itemId}
+          AND order_id = #{orderId}
+          AND status = 'IN_CUSTODY'
+          AND version = #{expectedVersion}
+    </update>
+
+    <update id="confirmReturnAtomically">
+        UPDATE custody_items
+        SET status = 'RETURNED',
+            return_code = NULL,
+            return_confirmed_at = #{confirmedAt},
+            return_confirmed_by = #{confirmedBy},
+            return_photo_url = COALESCE(#{photoUrl,jdbcType=VARCHAR}, return_photo_url),
+            return_photo_sha256 = COALESCE(#{photoSha256,jdbcType=VARCHAR}, return_photo_sha256),
+            version = version + 1,
+            updated_at = #{confirmedAt}
+        WHERE id = #{itemId}
+          AND order_id = #{orderId}
+          AND status = 'IN_CUSTODY'
+          AND return_code = #{returnCode}
+          AND return_code_expires_at &gt;= #{confirmedAt}
+          AND version = #{expectedVersion}
+    </update>
+
+</mapper>
