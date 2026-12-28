@@ -252,7 +252,7 @@ class EndToEndEscortFlowIntegrationTest {
                 .andExpect(content().bytes(pngBytes));
 
         MvcResult sseInit = mockMvc.perform(get("/api/v1/orders/{orderId}/stream", orderId)
-                        .param("token", family.token()))
+                        .header("Authorization", "Bearer " + family.token()))
                 .andExpect(request().asyncStarted())
                 .andReturn();
         assertThat(orderProgressSseService.activeSubscriberCount(orderId)).isEqualTo(1);

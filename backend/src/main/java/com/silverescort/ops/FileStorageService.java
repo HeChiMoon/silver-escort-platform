@@ -123,7 +123,7 @@ public class FileStorageService {
         );
     }
 
-    public StoredFile loadFile(String fileName, AuthUser currentUser) {
+    public Path assertFileAccessible(String fileName, AuthUser currentUser) {
         if (currentUser == null) {
             throw new BizException(ErrorCode.UNAUTHORIZED);
         }
@@ -135,6 +135,11 @@ public class FileStorageService {
         }
 
         assertCanAccessFile(fileName, currentUser);
+        return targetPath;
+    }
+
+    public StoredFile loadFile(String fileName, AuthUser currentUser) {
+        Path targetPath = assertFileAccessible(fileName, currentUser);
 
         byte[] bytes;
         try {

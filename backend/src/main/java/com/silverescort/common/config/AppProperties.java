@@ -5,6 +5,69 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @ConfigurationProperties(prefix = "app")
 public class AppProperties {
 
+    private final Redis redis = new Redis();
+    public Redis getRedis() { return redis; }
+
+    public static class Redis {
+        private boolean enabled = true;
+        public boolean getEnabled() { return enabled; }
+        public void setEnabled(boolean value) { enabled = value; }
+        private boolean fallbackToMemory = true;
+        public boolean getFallbackToMemory() { return fallbackToMemory; }
+        public void setFallbackToMemory(boolean value) { fallbackToMemory = value; }
+    }
+
+    private final Ticket ticket = new Ticket();
+    public Ticket getTicket() { return ticket; }
+
+    public static class Ticket {
+        private int streamTtlSeconds = 30;
+        public int getStreamTtlSeconds() { return streamTtlSeconds; }
+        public void setStreamTtlSeconds(int value) { streamTtlSeconds = value; }
+        private int fileTtlSeconds = 60;
+        public int getFileTtlSeconds() { return fileTtlSeconds; }
+        public void setFileTtlSeconds(int value) { fileTtlSeconds = value; }
+        private int pdfTtlSeconds = 60;
+        public int getPdfTtlSeconds() { return pdfTtlSeconds; }
+        public void setPdfTtlSeconds(int value) { pdfTtlSeconds = value; }
+    }
+
+    private final RateLimit rateLimit = new RateLimit();
+    public RateLimit getRateLimit() { return rateLimit; }
+
+    public static class RateLimit {
+        private int loginMaxFailures = 10;
+        public int getLoginMaxFailures() { return loginMaxFailures; }
+        public void setLoginMaxFailures(int value) { loginMaxFailures = value; }
+        private int loginWindowSeconds = 300;
+        public int getLoginWindowSeconds() { return loginWindowSeconds; }
+        public void setLoginWindowSeconds(int value) { loginWindowSeconds = value; }
+        private int loginLockSeconds = 600;
+        public int getLoginLockSeconds() { return loginLockSeconds; }
+        public void setLoginLockSeconds(int value) { loginLockSeconds = value; }
+        private int orderCreateMaxPerMinute = 10;
+        public int getOrderCreateMaxPerMinute() { return orderCreateMaxPerMinute; }
+        public void setOrderCreateMaxPerMinute(int value) { orderCreateMaxPerMinute = value; }
+        private int custodyCodeMaxFailures = 5;
+        public int getCustodyCodeMaxFailures() { return custodyCodeMaxFailures; }
+        public void setCustodyCodeMaxFailures(int value) { custodyCodeMaxFailures = value; }
+        private int custodyCodeWindowSeconds = 300;
+        public int getCustodyCodeWindowSeconds() { return custodyCodeWindowSeconds; }
+        public void setCustodyCodeWindowSeconds(int value) { custodyCodeWindowSeconds = value; }
+        private int custodyCodeLockSeconds = 600;
+        public int getCustodyCodeLockSeconds() { return custodyCodeLockSeconds; }
+        public void setCustodyCodeLockSeconds(int value) { custodyCodeLockSeconds = value; }
+    }
+
+    private final Pdf pdf = new Pdf();
+    public Pdf getPdf() { return pdf; }
+
+    public static class Pdf {
+        private String fontPath = "";
+        public String getFontPath() { return fontPath; }
+        public void setFontPath(String value) { fontPath = value; }
+    }
+
     private Jwt jwt = new Jwt();
     private Upload upload = new Upload();
     private Wechat wechat = new Wechat();

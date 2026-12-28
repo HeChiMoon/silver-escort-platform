@@ -893,7 +893,7 @@ class CustodyAndChainIntegrationTest {
         AuthUser escortUser = toAuthUser(f.escort);
 
         MvcResult sseInit = mockMvc.perform(get("/api/v1/orders/{orderId}/stream", f.order.getId())
-                        .param("token", f.familyToken))
+                        .header("Authorization", "Bearer " + f.familyToken))
                 .andExpect(request().asyncStarted())
                 .andReturn();
         assertThat(orderProgressSseService.activeSubscriberCount(f.order.getId())).isEqualTo(1);
@@ -916,6 +916,110 @@ class CustodyAndChainIntegrationTest {
         String sseBody = sseCompleted.getResponse().getContentAsString();
         assertThat(sseBody).contains("event:ORDER_SNAPSHOT");
         assertThat(sseBody).doesNotContain("CUSTODY_EVENT");
+    }
+
+    private String resourceTicket(String type, String id, String token) throws Exception {
+        var result = mockMvc.perform(post("/api/v1/auth/resource-tickets").header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(Map.of("resourceType", type, "resourceId", id))))
+                .andExpect(status().isOk()).andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsByteArray()).at("/data/ticket").asText();
+    }
+
+    @Test
+    void stage4TicketsMessagesAndEvidenceReport() throws Exception {
+        var fixture = createFixture(OrderStatus.IN_SERVICE);
+        String id = fixture.order.getId().toString();
+        String path = "/api/v1/orders/" + id;
+        String bearer = "Bearer " + fixture.familyToken;
+        mockMvc.perform(post("/api/v1/auth/resource-tickets").header("Authorization", "Bearer " + fixture.otherFamilyToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(Map.of("resourceType", "ORDER_STREAM", "resourceId", id))))
+                .andExpect(status().isForbidden());
+        String streamTicket = resourceTicket("ORDER_STREAM", id, fixture.familyToken);
+        var sse = mockMvc.perform(get(path + "/stream").param("ticket", streamTicket)).andExpect(request().asyncStarted()).andReturn();
+        mockMvc.perform(get(path + "/stream").param("ticket", streamTicket)).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value(40103));
+        byte[] message = objectMapper.writeValueAsBytes(Map.of("messageType", "MEETUP", "content", "门诊大厅见"));
+        var sent = mockMvc.perform(post(path + "/messages").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON).content(message))
+                .andExpect(status().isOk()).andReturn();
+        long messageId = objectMapper.readTree(sent.getResponse().getContentAsByteArray()).at("/data/id").asLong();
+        mockMvc.perform(get(path + "/messages").header("Authorization", bearer)).andExpect(jsonPath("$.data.messages[0].id").value(messageId));
+        mockMvc.perform(get(path + "/messages").param("afterId", Long.toString(messageId)).header("Authorization", bearer)).andExpect(jsonPath("$.data.messages").isEmpty());
+        for (String outsider : List.of(fixture.otherFamilyToken, fixture.otherEscortToken)) {
+            mockMvc.perform(post(path + "/messages").header("Authorization", "Bearer " + outsider).contentType(MediaType.APPLICATION_JSON).content(message)).andExpect(status().isForbidden());
+        }
+        orderProgressSseService.completeEmitters(fixture.order.getId());
+        assertThat(mockMvc.perform(asyncDispatch(sse)).andReturn().getResponse().getContentAsString()).contains("event:ORDER_MESSAGE");
+        String pdf = path + "/evidence-report.pdf";
+        String ticket = resourceTicket("EVIDENCE_PDF", id, fixture.familyToken);
+        mockMvc.perform(get(pdf).header("Authorization", "Bearer " + fixture.otherFamilyToken)).andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/orders/0/evidence-report.pdf").param("ticket", ticket)).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value(40103));
+        custodyService.registerItem(fixture.order.getId(), new RegisterCustodyItemRequest(CustodyItemType.ID_CARD, "医保卡", null, null, null), toAuthUser(fixture.escort));
+        for (String verdict : List.of("VALID", "BROKEN")) {
+            var response = mockMvc.perform(get(pdf).param("ticket", ticket)).andExpect(status().isOk()).andReturn().getResponse();
+            assertThat(response.getContentType()).isEqualTo("application/pdf");
+            byte[] bytes = response.getContentAsByteArray();
+            assertThat(new String(bytes, 0, 5, java.nio.charset.StandardCharsets.US_ASCII)).isEqualTo("%PDF-");
+            try (var document = org.apache.pdfbox.Loader.loadPDF(bytes)) {
+                assertThat(document.getNumberOfPages()).isPositive();
+                assertThat(new org.apache.pdfbox.text.PDFTextStripper().getText(document)).contains(fixture.order.getOrderNo(), fixture.order.getTotalAmount().toString(), verdict);
+            }
+            jdbcTemplate.update("UPDATE custody_chain_logs SET payload_summary = ? WHERE order_id = ?", "altered", fixture.order.getId());
+        }
+        assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE action = 'EVIDENCE_PDF_EXPORTED' AND resource_id = ?", Long.class, id)).isEqualTo(2L);
+        for (String closed : List.of("COMPLETED", "CANCELLED")) {
+            jdbcTemplate.update("UPDATE escort_orders SET status = ? WHERE id = ?", closed, fixture.order.getId());
+            mockMvc.perform(post(path + "/messages").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON).content(message)).andExpect(status().isConflict());
+        }
+    }
+
+    @Test
+    void stage4CustodyAndLoginLockouts() throws Exception {
+        var fixture = createFixture(OrderStatus.IN_SERVICE);
+        var item = custodyService.registerItem(fixture.order.getId(), new RegisterCustodyItemRequest(CustodyItemType.ID_CARD, "医保卡", null, null, null), toAuthUser(fixture.escort));
+        String wrong = item.handoverCode().equals("000000") ? "999999" : "000000";
+        for (int attempt = 1; attempt <= 6; attempt++) {
+            mockMvc.perform(post("/api/v1/orders/{orderId}/custody-items/{itemId}/confirm-handover", fixture.order.getId(), item.id())
+                            .header("Authorization", "Bearer " + fixture.familyToken).contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsBytes(Map.of("handoverCode", attempt == 6 ? item.handoverCode() : wrong))))
+                    .andExpect(jsonPath("$.code").value(attempt < 5 ? 40906 : 42901));
+        }
+        for (int attempt = 1; attempt <= 11; attempt++) {
+            mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(Map.of(
+                            "username", fixture.family.getUsername(), "password", attempt == 11 ? "Silver@2026" : "incorrect"))))
+                    .andExpect(jsonPath("$.code").value(attempt < 10 ? 40102 : 42900));
+        }
+    }
+
+    @Test
+    void stage4DisputeFileGrantsAndOrderQuota() throws Exception {
+        var fixture = createFixture(OrderStatus.IN_SERVICE);
+        String path = "/api/v1/orders/" + fixture.order.getId();
+        byte[] png = {(byte) 0x89, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82};
+        var upload = new org.springframework.mock.web.MockMultipartFile("file", "proof.png", "image/png", png);
+        var result = mockMvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/v1/files/upload")
+                        .file(upload).header("Authorization", "Bearer " + fixture.escortToken)).andExpect(status().isOk()).andReturn();
+        var data = objectMapper.readTree(result.getResponse().getContentAsByteArray()).path("data");
+        String url = data.path("url").asText();
+        String filename = data.path("fileName").asText();
+        String ticket = resourceTicket("FILE", filename, fixture.escortToken);
+        mockMvc.perform(get(url).param("ticket", ticket)).andExpect(status().isOk());
+        mockMvc.perform(get(url + "x").param("ticket", ticket)).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value(40103));
+        mockMvc.perform(post("/api/v1/auth/resource-tickets").header("Authorization", "Bearer " + fixture.otherFamilyToken)
+                        .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(Map.of("resourceType", "FILE", "resourceId", filename))))
+                .andExpect(status().isForbidden());
+        var evidence = Map.of("photoUrl", url, "photoSha256", data.path("sha256").asText(), "caption", "资料交接");
+        mockMvc.perform(post(path + "/dispute").header("Authorization", "Bearer " + fixture.escortToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(Map.of("disputeReason", "复核交接记录", "evidences", List.of(evidence))))).andExpect(status().isOk());
+        mockMvc.perform(post(path + "/dispute-evidences").header("Authorization", "Bearer " + fixture.familyToken).contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsBytes(evidence))).andExpect(status().isOk());
+        mockMvc.perform(get(path + "/dispute-evidences").header("Authorization", "Bearer " + fixture.adminToken)).andExpect(jsonPath("$.data.length()").value(2));
+        for (String authorized : List.of(fixture.adminToken, fixture.familyToken)) mockMvc.perform(get(url).header("Authorization", "Bearer " + authorized)).andExpect(status().isOk());
+        mockMvc.perform(get(url).header("Authorization", "Bearer " + fixture.otherFamilyToken)).andExpect(status().isForbidden());
+        for (int number = 1; number <= 11; number++) {
+            mockMvc.perform(post("/api/v1/orders").header("Authorization", "Bearer " + fixture.familyToken).header("Idempotency-Key", UUID.randomUUID().toString())
+                            .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsBytes(Map.of("elderId", fixture.order.getElderId(), "hospitalName", "市医院",
+                                    "departmentName", "内科", "packageType", "FULL_DAY", "appointmentTime", LocalDateTime.now().plusDays(1).toString()))))
+                    .andExpect(jsonPath("$.code").value(number <= 10 ? 0 : 42900));
+        }
     }
 
     private TestFixture createFixture(OrderStatus orderStatus) {

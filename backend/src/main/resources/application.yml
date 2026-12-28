@@ -2,6 +2,12 @@ server:
   port: ${SERVER_PORT:8080}
 
 spring:
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: 2s
   application:
     name: silver-escort-backend
   datasource:
@@ -37,6 +43,23 @@ management:
         include: health,info
 
 app:
+  redis:
+    enabled: ${APP_REDIS_ENABLED:true}
+    fallback-to-memory: ${APP_REDIS_FALLBACK_TO_MEMORY:true}
+  ticket:
+    stream-ttl-seconds: 30
+    file-ttl-seconds: 60
+    pdf-ttl-seconds: 60
+  rate-limit:
+    login-max-failures: 10
+    login-window-seconds: 300
+    login-lock-seconds: 600
+    order-create-max-per-minute: 10
+    custody-code-max-failures: 5
+    custody-code-window-seconds: 300
+    custody-code-lock-seconds: 600
+  pdf:
+    font-path: ${APP_PDF_FONT_PATH:}
   jwt:
     secret: ${APP_JWT_SECRET:dev-silver-escort-jwt-secret-key-at-least-32-bytes}
     expiration-seconds: ${APP_JWT_EXPIRATION_SECONDS:86400}

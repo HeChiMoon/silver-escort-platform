@@ -50,7 +50,10 @@ public class CustodyService {
     private final AuditLogWriter auditLogWriter;
     private final OrderProgressEventPublisher orderProgressEventPublisher;
 
+    private final com.silverescort.security.RateLimitService limits;
+
     public CustodyService(
+            com.silverescort.security.RateLimitService limits,
             CustodyItemMapper custodyItemMapper,
             CustodyAtomicMapper custodyAtomicMapper,
             CustodyChainService custodyChainService,
@@ -58,6 +61,7 @@ public class CustodyService {
             AuditLogWriter auditLogWriter,
             OrderProgressEventPublisher orderProgressEventPublisher
     ) {
+        this.limits = limits;
         this.custodyItemMapper = custodyItemMapper;
         this.custodyAtomicMapper = custodyAtomicMapper;
         this.custodyChainService = custodyChainService;
@@ -212,6 +216,8 @@ public class CustodyService {
         LocalDateTime now = LocalDateTime.now();
         String photoUrl = trimToNull(request.photoUrl());
         String photoSha256 = CustodyChainService.normalizeAndValidatePhotoSha256(request.photoSha256());
+        String identity = orderId + ":" + itemId + ":" + user.userId();
+        limits.check("custody", identity);
         int affected = custodyAtomicMapper.confirmHandoverAtomically(
                 itemId,
                 orderId,
@@ -223,9 +229,11 @@ public class CustodyService {
                 existing.getVersion()
         );
         if (affected != 1) {
+            if (requireItemInOrder(orderId, itemId).getStatus() == CustodyItemStatus.PENDING_HANDOVER) limits.failed("custody", identity);
             throw new BizException(ErrorCode.CODE_INVALID_OR_EXPIRED, "交接核销码无效、已被核销或已过期");
         }
 
+        limits.success("custody", identity);
         CustodyItemEntity updated = custodyItemMapper.selectById(itemId);
         String summary = "action=" + CustodyChainAction.HANDOVER_CONFIRMED.name()
                 + ",itemName=" + updated.getItemName()
@@ -331,6 +339,8 @@ public class CustodyService {
         LocalDateTime now = LocalDateTime.now();
         String photoUrl = trimToNull(request.photoUrl());
         String photoSha256 = CustodyChainService.normalizeAndValidatePhotoSha256(request.photoSha256());
+        String identity = orderId + ":" + itemId + ":" + user.userId();
+        limits.check("custody", identity);
         int affected = custodyAtomicMapper.confirmReturnAtomically(
                 itemId,
                 orderId,
@@ -342,9 +352,11 @@ public class CustodyService {
                 existing.getVersion()
         );
         if (affected != 1) {
+            if (requireItemInOrder(orderId, itemId).getStatus() == CustodyItemStatus.IN_CUSTODY) limits.failed("custody", identity);
             throw new BizException(ErrorCode.CODE_INVALID_OR_EXPIRED, "归还核销码无效、已被核销或已过期");
         }
 
+        limits.success("custody", identity);
         CustodyItemEntity updated = custodyItemMapper.selectById(itemId);
         String summary = "action=" + CustodyChainAction.RETURN_CONFIRMED.name()
                 + ",itemName=" + updated.getItemName()

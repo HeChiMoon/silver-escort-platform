@@ -464,7 +464,7 @@ class ExtraChargeIntegrationTest {
         TestFixture f = createFixture(OrderStatus.IN_SERVICE, new BigDecimal("199.00"));
 
         MvcResult sseInit = mockMvc.perform(get("/api/v1/orders/{orderId}/stream", f.order.getId())
-                        .param("token", f.familyToken))
+                        .header("Authorization", "Bearer " + f.familyToken))
                 .andExpect(request().asyncStarted())
                 .andReturn();
         assertThat(orderProgressSseService.activeSubscriberCount(f.order.getId())).isEqualTo(1);
@@ -494,7 +494,7 @@ class ExtraChargeIntegrationTest {
         assertThat(sseBody).doesNotContain("EXTRA_CHARGE_EVENT");
 
         MvcResult sseInitCommit = mockMvc.perform(get("/api/v1/orders/{orderId}/stream", f.order.getId())
-                        .param("token", f.familyToken))
+                        .header("Authorization", "Bearer " + f.familyToken))
                 .andExpect(request().asyncStarted())
                 .andReturn();
 

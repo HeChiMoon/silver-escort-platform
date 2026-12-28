@@ -258,10 +258,10 @@ class FlywaySchemaAndAuthIntegrationTest {
                 .andExpect(jsonPath("$.data.username").value(username));
 
         mockMvc.perform(get("/api/v1/orders/999999/stream").param("token", token))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isUnauthorized());
 
         mockMvc.perform(get("/api/v1/files/private-photo.jpg").param("token", token))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isUnauthorized());
 
         mockMvc.perform(get("/actuator/health"))
                 .andExpect(status().isOk());
@@ -278,9 +278,9 @@ class FlywaySchemaAndAuthIntegrationTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value(ErrorCode.ACCOUNT_DISABLED.getCode()));
 
-        mockMvc.perform(get("/api/v1/files/private-photo.jpg").param("token", token))
+        mockMvc.perform(get("/api/v1/orders/999999/evidence-report.pdf").param("token", token))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value(ErrorCode.ACCOUNT_DISABLED.getCode()));
+                .andExpect(jsonPath("$.code").value(ErrorCode.UNAUTHORIZED.getCode()));
 
         Long auditCount = auditLogMapper.selectCount(
                 new LambdaQueryWrapper<AuditLogEntity>().eq(AuditLogEntity::getActorUserId, userId)

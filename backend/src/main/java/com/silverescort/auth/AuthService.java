@@ -35,7 +35,10 @@ public class AuthService {
     private final WeChatCode2SessionClient weChatCode2SessionClient;
     private final AuditLogWriter auditLogWriter;
 
+    private final com.silverescort.security.RateLimitService limits;
+
     public AuthService(
+            com.silverescort.security.RateLimitService limits,
             UserMapper userMapper,
             EscortProfileMapper escortProfileMapper,
             PasswordEncoder passwordEncoder,
@@ -43,6 +46,7 @@ public class AuthService {
             WeChatCode2SessionClient weChatCode2SessionClient,
             AuditLogWriter auditLogWriter
     ) {
+        this.limits = limits;
         this.userMapper = userMapper;
         this.escortProfileMapper = escortProfileMapper;
         this.passwordEncoder = passwordEncoder;
@@ -93,18 +97,22 @@ public class AuthService {
         return issueTokenResponse(user);
     }
 
-    public AuthTokenResponse login(LoginRequest request) {
+    public AuthTokenResponse login(LoginRequest request, String clientIp) {
         String username = request.username().trim();
+        String identity = clientIp + ":" + username.toLowerCase(java.util.Locale.ROOT);
+        limits.check("login", identity);
         UserEntity user = userMapper.selectOne(
                 new LambdaQueryWrapper<UserEntity>().eq(UserEntity::getUsername, username)
         );
         if (user == null || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+            limits.failed("login", identity);
             throw new BizException(ErrorCode.INVALID_CREDENTIALS);
         }
         if (!Boolean.TRUE.equals(user.getEnabled())) {
             throw new BizException(ErrorCode.ACCOUNT_DISABLED);
         }
 
+        limits.success("login", identity);
         auditLogWriter.record(
                 user.getId(),
                 user.getRole().name(),

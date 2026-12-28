@@ -77,7 +77,13 @@ public class OrderService {
     private final OrderProgressEventPublisher orderProgressEventPublisher;
     private final TransactionTemplate transactionTemplate;
 
+    private final com.silverescort.security.RateLimitService limits;
+
+    private final OrderMessageService collaboration;
+
     public OrderService(
+            OrderMessageService collaboration,
+            com.silverescort.security.RateLimitService limits,
             EscortOrderMapper escortOrderMapper,
             OrderMilestoneMapper orderMilestoneMapper,
             ElderProfileMapper elderProfileMapper,
@@ -91,6 +97,8 @@ public class OrderService {
             OrderProgressEventPublisher orderProgressEventPublisher,
             PlatformTransactionManager transactionManager
     ) {
+        this.collaboration = collaboration;
+        this.limits = limits;
         this.escortOrderMapper = escortOrderMapper;
         this.orderMilestoneMapper = orderMilestoneMapper;
         this.elderProfileMapper = elderProfileMapper;
@@ -120,6 +128,7 @@ public class OrderService {
     }
 
     private OrderDetailResponse createOrderTransactional(AuthUser user, CreateOrderRequest request) {
+        limits.order(user.userId());
         ElderProfileEntity elder = elderProfileMapper.selectById(request.elderId());
         if (elder == null) {
             throw new BizException(ErrorCode.NOT_FOUND, "老人照护档案不存在");
@@ -521,11 +530,14 @@ public class OrderService {
         OrderStateMachine.assertTransition(order.getStatus(), OrderStatus.DISPUTED);
 
         LocalDateTime now = LocalDateTime.now();
-        String reason = request.reason().trim();
+        String reason = request.disputeReason().trim();
         order.setStatus(OrderStatus.DISPUTED);
         order.setDisputeReason(reason);
         order.setUpdatedAt(now);
         assertOrderOptimisticUpdate(order);
+        if (request.evidences() != null) {
+            for (var upload : request.evidences()) collaboration.addEvidence(orderId, upload, user);
+        }
 
         auditLogWriter.record(
                 user.userId(),

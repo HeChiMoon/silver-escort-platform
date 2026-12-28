@@ -431,7 +431,7 @@ class OrderWorkflowAndConcurrencyIntegrationTest {
                 .andExpect(jsonPath("$.code").value(ErrorCode.INVALID_STATE_TRANSITION.getCode()));
 
         MvcResult sseInit = mockMvc.perform(get("/api/v1/orders/{orderId}/stream", orderId)
-                        .param("token", familyToken))
+                        .header("Authorization", "Bearer " + familyToken))
                 .andExpect(request().asyncStarted())
                 .andReturn();
         assertThat(orderProgressSseService.activeSubscriberCount(orderId)).isEqualTo(1);

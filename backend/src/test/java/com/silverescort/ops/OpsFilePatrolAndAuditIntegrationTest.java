@@ -172,7 +172,7 @@ class OpsFilePatrolAndAuditIntegrationTest {
                 .andExpect(content().bytes(pngBytes));
 
         mockMvc.perform(get("/api/v1/files/" + pngFileName)
-                        .param("token", user.token()))
+                        .header("Authorization", "Bearer " + user.token()))
                 .andExpect(status().isOk())
                 .andExpect(content().contentType("image/png"))
                 .andExpect(header().string("X-Content-Type-Options", "nosniff"))
