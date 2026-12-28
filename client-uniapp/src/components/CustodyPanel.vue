@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import type { ChainResult, CustodyItem, CustodyType, Upload } from '../api/models'
 import type { forOrder } from '../api/services'
@@ -6,6 +6,8 @@ import { isWeixin } from '../api/http'
 import { custodyLabel, custodyStatus, dateTime } from '../utils/catalog'
 import { errorText } from '../utils/envelope'
 import { isCustodyCode, scanCode } from '../utils/scan'
+import { parseCustodyQrPayload } from '../utils/custodyQr'
+import CustodyQrBox from './CustodyQrBox.vue'
 import { notify } from '../utils/ui'
 import PhotoField from './PhotoField.vue'
 
@@ -54,7 +56,7 @@ async function scan(id: number) {
   if (busy.value) return
   busy.value = true
   error.value = ''
-  try { const value = await scanCode(); if (value) codes[id] = value }
+  try { const value = await scanCode(); if (value) { const item = props.items.find(row => row.id === id); if (!item) return; const kind = item.status === 'PENDING_HANDOVER' ? 'handover' : 'return'; const parsed = parseCustodyQrPayload(value, item.orderId, item.id, kind); if (!parsed.ok) throw new Error(parsed.message); codes[id] = parsed.code } }
   catch (cause) { error.value = errorText(cause); notify(error.value) } finally { busy.value = false }
 }
 
@@ -87,6 +89,7 @@ const copy = (code: string) => uni.setClipboardData({ data: code })
       <text v-if="item.returnConfirmedAt" class="hint">归还：{{ dateTime(item.returnConfirmedAt) }}</text>
       <view v-if="escort && item.status === 'PENDING_HANDOVER'" class="stack">
         <text v-if="item.handoverCode" class="code">{{ item.handoverCode }}</text>
+      <CustodyQrBox v-if="escort && item.handoverCode" :order-id="item.orderId" :item-id="item.id" kind="handover" :code="item.handoverCode" />
         <text v-if="item.handoverCodeExpiresAt" class="hint">交接码有效至 {{ dateTime(item.handoverCodeExpiresAt) }}</text>
         <view class="row">
           <button v-if="item.handoverCode" class="act quiet" @click="copy(item.handoverCode)">复制交接码</button>
@@ -95,6 +98,7 @@ const copy = (code: string) => uni.setClipboardData({ data: code })
       </view>
       <view v-if="escort && item.status === 'IN_CUSTODY'" class="stack">
         <text v-if="item.returnCode" class="code">{{ item.returnCode }}</text>
+      <CustodyQrBox v-if="escort && item.returnCode" :order-id="item.orderId" :item-id="item.id" kind="return" :code="item.returnCode" />
         <text v-if="item.returnCodeExpiresAt" class="hint">归还码有效至 {{ dateTime(item.returnCodeExpiresAt) }}</text>
         <view class="row">
           <button v-if="item.returnCode" class="act quiet" @click="copy(item.returnCode)">复制归还码</button>

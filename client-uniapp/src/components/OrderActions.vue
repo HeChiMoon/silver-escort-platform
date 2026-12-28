@@ -1,10 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import type { OrderDetail } from '../api/models'
 import type { forOrder } from '../api/services'
 import { activeOrder } from '../utils/catalog'
 import { ApiError, errorText } from '../utils/envelope'
 import { confirmAction, notify } from '../utils/ui'
+import PhotoField from './PhotoField.vue'
+import ProtectedImage from './ProtectedImage.vue'
+import type { DisputeEvidence, Upload } from '../api/models'
 
 const props = defineProps<{ api: ReturnType<typeof forOrder>; order: OrderDetail; escort: boolean }>()
 const emit = defineEmits<{ changed: [value: OrderDetail] }>()
@@ -13,11 +16,14 @@ const error = ref('')
 const cancelReason = ref('')
 const disputeReason = ref('')
 const comment = ref('')
+const evidence = ref<Upload>()
+const evidences = ref<DisputeEvidence[]>([])
 const score = ref(5)
 const canCancel = computed(() => !props.escort && ['PENDING', 'ACCEPTED'].includes(props.order.status))
 const canComplete = computed(() => props.order.status === 'IN_SERVICE' || props.order.status === 'DISPUTED')
 const canRate = computed(() => !props.escort && props.order.status === 'COMPLETED' && !props.order.ratingScore)
 const canDispute = computed(() => activeOrder(props.order.status))
+const canAddEvidence = computed(() => props.order.status === 'DISPUTED')
 
 async function run(action: () => Promise<OrderDetail>, message: string) {
   if (busy.value) return
@@ -30,6 +36,14 @@ async function run(action: () => Promise<OrderDetail>, message: string) {
   } finally { busy.value = false }
 }
 
+async function loadEvidences() {
+  if (!['DISPUTED', 'COMPLETED'].includes(props.order.status)) return
+  try { evidences.value = await props.api.listDisputeEvidences() } catch { evidences.value = [] }
+}
+async function addEvidence() {
+  if (!evidence.value) return
+  try { evidences.value = [...evidences.value, await props.api.addDisputeEvidence({ photoUrl: evidence.value.url, photoSha256: evidence.value.sha256, caption: '补充纠纷证据' })]; evidence.value = undefined; notify('证据已补充') } catch (cause) { error.value = errorText(cause) }
+}
 async function complete() {
   if (await confirmAction('确认完成订单', '请确认陪诊服务已结束，重要物件均已交还。')) void run(props.api.complete, '订单已完成')
 }
@@ -38,8 +52,10 @@ async function cancel() {
 }
 async function dispute() {
   if (!disputeReason.value.trim()) { error.value = '请填写纠纷原因'; return }
-  if (await confirmAction('发起纠纷', '提交后订单将进入纠纷处理流程。')) void run(() => props.api.dispute(disputeReason.value.trim()), '纠纷已提交')
+  if (await confirmAction('发起纠纷', '提交后订单将进入纠纷处理流程。')) void run(() => props.api.dispute(disputeReason.value.trim(), evidence.value ? [{ photoUrl: evidence.value.url, photoSha256: evidence.value.sha256, caption: '纠纷证据' }] : []), '纠纷已提交')
 }
+watch([() => props.order.status, () => props.order.orderId], () => { void loadEvidences() })
+onMounted(() => { void loadEvidences() })
 </script>
 
 <template>
@@ -64,6 +80,13 @@ async function dispute() {
     <view v-if="canDispute" class="stack divider">
       <label class="field">纠纷原因<textarea v-model="disputeReason" class="textarea" maxlength="500" placeholder="请简要说明发生的情况" /></label>
       <button class="act danger" :disabled="busy" @click="dispute">发起纠纷</button>
+    </view>
+    <view v-if="canAddEvidence || evidences.length" class="stack divider">
+      <text class="subheading">纠纷举证材料</text>
+      <view v-for="item in evidences" :key="item.id" class="stack">
+        <text v-if="item.caption" class="hint">{{ item.caption }}</text><text v-if="item.photoSha256" class="hash">SHA-256：{{ item.photoSha256 }}</text>
+      </view>
+      <template v-if="canAddEvidence"><PhotoField v-model="evidence" label="补充举证照片" :disabled="busy" /><button class="act soft" :disabled="busy || !evidence" @click="addEvidence">上传举证</button></template>
     </view>
     <text v-if="!canComplete && !canCancel && !canRate && !canDispute && !order.ratingScore" class="hint">当前没有可执行的订单操作。</text>
   </view>

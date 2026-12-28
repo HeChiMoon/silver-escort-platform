@@ -1,8 +1,8 @@
-import { request } from './http'
+import { issueResourceTicket, request } from './http'
 import type {
   AuthToken, ChainResult, CreateOrder, CustodyItem, CustodyType, Elder, ElderInput, EscortInput, EscortProfile,
   ExtraCharge, HallOrder, IncrementalMilestones, Milestone, MilestoneType, MobileRole, OrderDetail, OrderStatus,
-  OrderSummary, PageResult, PhotoEvidence, UserProfile,
+  OrderSummary, PageResult, PhotoEvidence, UserProfile, OrderMessage, OrderMessagePage, DisputeEvidence, ResourceType,
 } from './models'
 
 const post = <T>(path: string, body?: object) => request<T>(path, { method: 'POST', body })
@@ -60,6 +60,13 @@ export function forOrder(id: number) {
     complete: () => post<OrderDetail>(`${order}/complete`),
     cancel: (reason: string) => post<OrderDetail>(`${order}/cancel`, { reason }),
     rate: (score: number, comment: string) => post<OrderDetail>(`${order}/rate`, { score, comment }),
-    dispute: (reason: string) => post<OrderDetail>(`${order}/dispute`, { reason }),
+    dispute: (disputeReason: string, evidences: Array<{ photoUrl: string; photoSha256?: string; caption?: string }> = []) => post<OrderDetail>(`${order}/dispute`, { disputeReason, evidences }),
+    listOrderMessages: (afterId = 0) => request<OrderMessagePage>(`${order}/messages?afterId=${afterId}`),
+    postOrderMessage: (messageType: 'CHECKLIST' | 'MEETUP' | 'TEXT', content: string) => post<OrderMessage>(`${order}/messages`, { messageType, content }),
+    listDisputeEvidences: () => request<DisputeEvidence[]>(`${order}/dispute-evidences`),
+    addDisputeEvidence: (payload: { photoUrl: string; photoSha256?: string; caption?: string }) => post<DisputeEvidence>(`${order}/dispute-evidences`, payload),
   }
 }
+
+export { issueResourceTicket }
+export type { ResourceType }

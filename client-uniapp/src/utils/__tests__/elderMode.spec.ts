@@ -1,4 +1,4 @@
-﻿import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetElderModeForTest, useElderMode } from '../../stores/elderMode'
 
 const storage = new Map<string, unknown>()

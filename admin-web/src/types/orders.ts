@@ -85,9 +85,36 @@ export interface ArbitrateOrderRequest {
   forceClose: boolean
 }
 
+export interface OrderMessage {
+  id: number
+  orderId: number
+  senderUserId: number
+  senderRole: 'FAMILY' | 'ESCORT' | 'ADMIN'
+  messageType: 'CHECKLIST' | 'MEETUP' | 'TEXT'
+  content: string
+  createdAt: string
+}
+
+export interface OrderMessagePage {
+  orderId: number
+  latestMessageId: number
+  messages: OrderMessage[]
+}
+
+export interface OrderDisputeEvidence {
+  id: number
+  orderId: number
+  uploaderUserId: number
+  uploaderRole: 'FAMILY' | 'ESCORT' | 'ADMIN'
+  photoUrl: string
+  photoSha256: string
+  caption: string
+  createdAt: string
+}
+
 export const progressEvents = [
   'ORDER_SNAPSHOT', 'ORDER_GRABBED', 'MILESTONE_RECORDED', 'ORDER_STATUS_CHANGED',
-  'ORDER_RATED', 'CUSTODY_EVENT', 'EXTRA_CHARGE_EVENT',
+  'ORDER_RATED', 'CUSTODY_EVENT', 'EXTRA_CHARGE_EVENT', 'ORDER_MESSAGE',
 ] as const
 
 export interface OrderProgressEvent {

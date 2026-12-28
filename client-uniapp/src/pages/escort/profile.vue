@@ -1,10 +1,11 @@
-﻿<script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+<script setup lang="ts">
+import { reactive, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
-import { choosePhoto, protectedPhoto, uploadPhoto } from '../../api/http'
+import { choosePhoto, uploadPhoto } from '../../api/http'
 import { escortApi } from '../../api/services'
 import type { EscortInput, EscortProfile } from '../../api/models'
 import Screen from '../../components/Screen.vue'
+import ProtectedImage from '../../components/ProtectedImage.vue'
 import RoleNav from '../../components/RoleNav.vue'
 import { sessionFor } from '../../stores/session'
 import { auditLabel } from '../../utils/catalog'
@@ -16,7 +17,7 @@ const busy = ref(false)
 const error = ref('')
 const loaded = ref(false)
 const form = reactive<EscortInput>({ realName: '', idCardNo: '', certificateNo: '', certificatePhotoUrl: '', serviceArea: '杭州' })
-const photo = computed(() => protectedPhoto(form.certificatePhotoUrl))
+
 
 function apply(value: EscortProfile) {
   profile.value = value
@@ -73,11 +74,12 @@ const submit = () => run(async () => {
       <label class="field">证件号码<input v-model="form.idCardNo" class="input" password maxlength="32" placeholder="提交时重新填写" :disabled="busy || profile?.auditStatus === 'BLACKLISTED'" /></label>
       <label class="field">证书编号<input v-model="form.certificateNo" class="input" maxlength="64" :disabled="busy || profile?.auditStatus === 'BLACKLISTED'" /></label>
       <label class="field">服务区域<input v-model="form.serviceArea" class="input" maxlength="128" :disabled="busy || profile?.auditStatus === 'BLACKLISTED'" /></label>
-      <image v-if="photo" :src="photo" class="photo" mode="aspectFit" />
-      <button class="act soft" :disabled="busy || profile?.auditStatus === 'BLACKLISTED'" @click="attach">{{ photo ? '更换证书照片' : '上传证书照片' }}</button>
+      <ProtectedImage :src="form.certificatePhotoUrl" class="photo" mode="aspectFit" />
+      <button class="act soft" :disabled="busy || profile?.auditStatus === 'BLACKLISTED'" @click="attach">{{ form.certificatePhotoUrl ? '更换证书照片' : '上传证书照片' }}</button>
       <text v-if="profile?.auditStatus === 'APPROVED'" class="hint">重新提交资料后需再次审核。</text>
       <button class="act" :disabled="busy || profile?.auditStatus === 'BLACKLISTED'" @click="submit">提交审核</button>
     </view>
   </Screen>
 </template>
+
 

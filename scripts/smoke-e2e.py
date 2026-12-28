@@ -3,6 +3,7 @@ import argparse
 import base64
 import hashlib
 import json
+import os
 import queue
 import re
 import sys
@@ -86,17 +87,18 @@ def jwt(data, role):
 
 
 def login(origin, username, role):
-    data = post(origin, "/auth/login", payload={"username": username, "password": "Silver@2026"})
+    password = os.environ.get("SILVER_ESCORT_SMOKE_PASSWORD") or "Silver@2026"
+    data = post(origin, "/auth/login", payload={"username": username, "password": password})
     require(data["user"]["username"] == username, "login returned wrong account")
     return jwt(data, role)
 
 
-def check_sse(origin, order, token):
+def check_sse(origin, order, ticket):
     result = queue.Queue()
 
     def read_frame():
         try:
-            path = f"{API}{order}/stream?" + urlencode({"token": token})
+            path = f"{API}{order}/stream?" + urlencode({"ticket": ticket})
             request = Request(origin + path, headers={"Accept": "text/event-stream"})
             with HTTP.open(request, timeout=5) as response:
                 require(response.status == 200 and response.headers.get_content_type() == "text/event-stream",
@@ -200,7 +202,15 @@ def run(backend, admin, client):
         return data["id"]
 
     arrived = milestone("ARRIVED", photoUrl=file_url, photoSha256=photo_sha)
-    require(http(client, file_url, token=family) == (PNG, "image/png"), "attached photo not accessible as PNG")
+    file_name = file_url.rsplit("/", 1)[1]
+    http(client, file_url + "?" + urlencode({"token": escort}), status=401)
+    file_ticket = api(client, "/auth/resource-tickets", token=escort,
+                      method="POST", payload={"resourceType": "FILE", "resourceId": file_name})
+    for _ in range(2):
+        require(http(client, file_url + "?" + urlencode({"ticket": file_ticket["ticket"]})) == (PNG, "image/png"),
+                "FILE ticket did not download attached PNG")
+    wrong_raw, _ = http(client, f"/api/v1/files/wrong-{file_name}?ticket={file_ticket['ticket']}", status=401)
+    require(json.loads(wrong_raw).get("code") == 40103, "mismatched FILE ticket was not rejected as 40103")
     met = milestone("ELDER_MET")
     finished = milestone("ESCORT_FINISHED")
     delta = api(client, f"{order}/milestones/incremental?afterId={arrived}", token=family)
@@ -209,8 +219,27 @@ def run(backend, admin, client):
             and delta["latestMilestoneId"] == finished and delta["hasMore"] is False, "wrong incremental delta")
     print("[PASS] H5 proxy: grab, PNG access 403 -> 200, exact milestone delta", flush=True)
 
-    check_sse(admin, order, family)
-    print("[PASS] admin proxy: live ORDER_SNAPSHOT within five seconds", flush=True)
+    for message_type, content in (("CHECKLIST", "Bring the referral"), ("MEETUP", "Meet at the east entrance")):
+        posted = post(client, order + "/messages", token=escort,
+                      payload={"messageType": message_type, "content": content})
+        require(posted["messageType"] == message_type, "wrong order message type")
+    page = api(client, order + "/messages?afterId=0", token=family)
+    require([row["messageType"] for row in page["messages"]][-2:] == ["CHECKLIST", "MEETUP"], "order message page missing posts")
+
+    legacy_sse, _ = http(admin, f"/api/v1{order}/stream?token={family}", status=401)
+    legacy_pdf, _ = http(admin, f"/api/v1{order}/evidence-report.pdf?token={family}", status=401)
+    require(json.loads(legacy_sse).get("code") != 0 and json.loads(legacy_pdf).get("code") != 0,
+            "legacy token query unexpectedly authorized")
+    stream_ticket = api(admin, "/auth/resource-tickets", token=operator,
+                        method="POST", payload={"resourceType": "ORDER_STREAM", "resourceId": str(order_id)})
+    check_sse(admin, order, stream_ticket["ticket"])
+    replay, _ = http(admin, f"/api/v1{order}/stream?ticket={stream_ticket['ticket']}", status=401)
+    require(json.loads(replay).get("code") == 40103, "consumed ORDER_STREAM ticket replay was not rejected")
+    pdf_ticket = api(admin, "/auth/resource-tickets", token=operator,
+                     method="POST", payload={"resourceType": "EVIDENCE_PDF", "resourceId": str(order_id)})
+    pdf, media = http(admin, f"/api/v1{order}/evidence-report.pdf?ticket={pdf_ticket['ticket']}")
+    require(media == "application/pdf" and len(pdf) >= 1024 and pdf.startswith(b"%PDF-"), "invalid evidence PDF download")
+    print("[PASS] Stage 4: ticketed PNG, messages, one-use SSE, and PDF export", flush=True)
     finish(client, admin, order, family, escort, operator, file_url, photo_sha)
 
 

@@ -3,6 +3,9 @@ export interface ApiResponse<T> { code: number; message: string; data: T; traceI
 const messages: Record<number, string> = {
   40100: '未登录或登录已过期，请重新登录',
   40101: '账号已被停用',
+  40103: '访问凭证无效或已过期，请刷新重试',
+  42900: '请求过于频繁，请稍后重试',
+  42901: '核销码连续错误次数过多，已临时锁定，请稍后重试',
   40102: '用户名或密码错误',
   40302: '陪诊员资质未通过审核',
   40303: '陪诊员已被列入黑名单',

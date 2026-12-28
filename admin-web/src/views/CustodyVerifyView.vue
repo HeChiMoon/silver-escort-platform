@@ -10,6 +10,8 @@ import { buildChainView } from '../utils/chain'
 import { dateTime, parseOrderId } from '../utils/format'
 import { custodyActions, enumLabel } from '../utils/labels'
 import { useRequest } from '../utils/use-request'
+import { downloadEvidencePdf } from '../utils/evidence-pdf'
+import { errorText } from '../api/response'
 
 const route = useRoute()
 const router = useRouter()
@@ -20,6 +22,7 @@ const viewMode = ref<'timeline' | 'ledger'>('timeline')
 const scanIndex = ref(0)
 const expanded = ref<number | null>(null)
 const scanning = ref(false)
+const pdfLoading = ref(false)
 const { data: items, error: itemsError, load: loadItems, reset: resetItems } = useRequest((signal, id: number) => custodyItems(id, signal))
 const { data: blocks, error: blocksError, load: loadBlocks, reset: resetBlocks } = useRequest((signal, id: number) => custodyChain(id, signal))
 const { data: verdict, loading, error, load: verify, reset: resetVerdict } = useRequest((signal, id: number) => verifyCustodyChain(id, signal))
@@ -79,11 +82,19 @@ async function submit() {
   if (route.query.orderId === String(id)) void load(id)
   else await router.replace({ name: 'custody', query: { orderId: id } })
 }
+
+async function exportPdf() {
+  if (!activeOrder.value || pdfLoading.value) return
+  pdfLoading.value = true
+  try { await downloadEvidencePdf(activeOrder.value); ElMessage.success('PDF 存证报告已导出') }
+  catch (cause) { ElMessage.error(errorText(cause)) }
+  finally { pdfLoading.value = false }
+}
 </script>
 
 <template>
   <PageHeader eyebrow="平台运营 / 存证" title="物件存证验链" description="核对物件交接与归还凭证，查看服务端 SHA-256 存证链校验结果。">
-    <template #actions><el-button v-if="activeOrder" :icon="CopyDocument" @click="copy(JSON.stringify(chain.blocks))">复制验链摘要</el-button></template>
+    <template #actions><el-button v-if="activeOrder" :loading="pdfLoading" @click="exportPdf">导出 PDF 存证报告</el-button><el-button v-if="activeOrder" :icon="CopyDocument" @click="copy(JSON.stringify(chain.blocks))">复制验链摘要</el-button></template>
   </PageHeader>
   <section class="panel padded-panel">
     <form class="toolbar inner-toolbar" @submit.prevent="submit"><label class="filter-field"><span>订单 ID</span><el-input v-model="input" inputmode="numeric" placeholder="输入数字订单 ID" clearable /></label><el-button type="primary" native-type="submit" :loading="loading">一键验链</el-button></form>

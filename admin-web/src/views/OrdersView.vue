@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { custodyItems, extraCharges, listOrders, orderDetail } from '../api/orders'
+import { custodyItems, extraCharges, listDisputeEvidences, listOrderMessages, listOrders, orderDetail } from '../api/orders'
+import { ElMessage } from 'element-plus'
 import ArbitrationDialog from '../components/ArbitrationDialog.vue'
 import CustodyItems from '../components/CustodyItems.vue'
 import EvidencePhoto from '../components/EvidencePhoto.vue'
@@ -13,6 +14,8 @@ import { chargeStatuses, enumLabel, orderStatuses, statusTone } from '../utils/l
 import { useOrderStream } from '../utils/use-order-stream'
 import { usePage } from '../utils/use-page'
 import { useRequest } from '../utils/use-request'
+import { downloadEvidencePdf } from '../utils/evidence-pdf'
+import { errorText } from '../api/response'
 
 const route = useRoute()
 const router = useRouter()
@@ -25,6 +28,9 @@ const tab = ref('overview')
 const detail = useRequest((signal, id: number) => orderDetail(id, signal))
 const items = useRequest((signal, id: number) => custodyItems(id, signal))
 const charges = useRequest((signal, id: number) => extraCharges(id, signal))
+const messages = useRequest((signal, id: number) => listOrderMessages(id, 0, signal))
+const disputeEvidences = useRequest((signal, id: number) => listDisputeEvidences(id, signal))
+const pdfLoading = ref(false)
 const { data: order, loading: detailLoading, error: detailError } = detail
 const { data: custody, loading: custodyLoading, error: custodyError } = items
 const { data: fees, loading: feeLoading, error: feeError } = charges
@@ -32,15 +38,15 @@ const { data: fees, loading: feeLoading, error: feeError } = charges
 function refresh() {
   if (!drawer.value || !currentId.value) return
   const id = currentId.value
-  void Promise.all([detail.load(id), items.load(id), charges.load(id)])
+  void Promise.all([detail.load(id), items.load(id), charges.load(id), messages.load(id), disputeEvidences.load(id)])
 }
 
 const stream = useOrderStream(refresh)
-const { state, lastEvent } = stream
+const { state, lastEvent, streamError } = stream
 const streamLabels = { off: '未开启', connecting: '连接中', live: '实时连接', retrying: '重连中', unavailable: '连接不可用' }
 const eventLabels = {
   ORDER_SNAPSHOT: '订单快照', ORDER_GRABBED: '订单接单', MILESTONE_RECORDED: '履约打卡',
-  ORDER_STATUS_CHANGED: '状态变更', ORDER_RATED: '订单评价', CUSTODY_EVENT: '物件托管', EXTRA_CHARGE_EVENT: '增项费用',
+  ORDER_STATUS_CHANGED: '状态变更', ORDER_RATED: '订单评价', CUSTODY_EVENT: '物件托管', EXTRA_CHARGE_EVENT: '增项费用', ORDER_MESSAGE: '履约沟通',
 }
 
 function resetDetail() {
@@ -48,7 +54,17 @@ function resetDetail() {
   detail.reset()
   items.reset()
   charges.reset()
+  messages.reset()
+  disputeEvidences.reset()
   arbitration.value = false
+}
+
+async function exportPdf() {
+  if (!currentId.value || pdfLoading.value) return
+  pdfLoading.value = true
+  try { await downloadEvidencePdf(currentId.value); ElMessage.success('PDF 存证报告已导出') }
+  catch (cause) { ElMessage.error(errorText(cause)) }
+  finally { pdfLoading.value = false }
 }
 
 function toggleStream() {
@@ -99,16 +115,23 @@ function arbitrationSaved(id: number) {
   </section>
   <el-drawer v-model="drawer" :title="`订单详情 · #${currentId ?? '—'}`" size="min(820px, 100vw)" destroy-on-close @close="closeDrawer">
     <div class="drawer-toolbar">
-      <div class="actions"><el-tag :type="state === 'live' ? 'success' : 'info'" effect="plain">{{ streamLabels[state] }}</el-tag><el-button size="small" @click="toggleStream">{{ state === 'off' || state === 'unavailable' ? '开启实时监控' : '停止实时监控' }}</el-button></div>
-      <div class="actions"><el-button size="small" @click="refresh">刷新详情</el-button><RouterLink v-if="currentId" class="text-link" :to="{ name: 'custody', query: { orderId: currentId } }">验链</RouterLink><el-button v-if="order?.status === 'DISPUTED'" size="small" type="danger" @click="arbitration = true">处理仲裁</el-button></div>
+      <div class="actions"><el-tag :type="state === 'live' ? 'success' : 'info'" effect="plain">{{ streamLabels[state] }}</el-tag><el-button size="small" @click="toggleStream">{{ state === 'unavailable' ? '重新连接实时监控' : state === 'off' ? '开启实时监控' : '停止实时监控' }}</el-button></div>
+      <div class="actions"><el-button size="small" @click="refresh">刷新详情</el-button><el-button size="small" :loading="pdfLoading" @click="exportPdf">导出 PDF 存证报告</el-button><RouterLink v-if="currentId" class="text-link" :to="{ name: 'custody', query: { orderId: currentId } }">验链</RouterLink><el-button v-if="order?.status === 'DISPUTED'" size="small" type="danger" @click="arbitration = true">处理仲裁</el-button></div>
     </div>
-    <p v-if="lastEvent" class="muted stream-event">最新事件：{{ eventLabels[lastEvent.eventType] }} · {{ dateTime(lastEvent.publishedAt) }}</p>
+    <el-alert v-if="streamError" class="request-error" :title="streamError" type="warning" show-icon :closable="false" />
+    <p v-if="lastEvent" class="muted stream-event">最新事件：{{ eventLabels[lastEvent.eventType] || lastEvent.eventType }} · {{ dateTime(lastEvent.publishedAt) }}</p>
     <el-tabs v-model="tab">
       <el-tab-pane label="订单与履约" name="overview">
         <div v-loading="detailLoading && !order" class="drawer-content">
           <el-alert v-if="detailError" class="request-error" :title="detailError" type="error" show-icon :closable="false" />
           <OrderOverview v-if="order" :order="order" />
         </div>
+      </el-tab-pane>
+      <el-tab-pane label="履约沟通记录" name="messages">
+        <div v-loading="messages.loading.value" class="drawer-content"><el-alert v-if="messages.error.value" :title="messages.error.value" type="error" show-icon :closable="false" /><el-empty v-if="!messages.loading.value && messages.data.value?.messages.length === 0" description="暂无沟通记录" :image-size="48" /><article v-for="message in messages.data.value?.messages || []" :key="message.id" class="message-record"><div class="actions"><el-tag effect="plain">{{ message.messageType }}</el-tag><el-tag type="info">{{ message.senderRole }}</el-tag><time>{{ dateTime(message.createdAt) }}</time></div><p>{{ message.content }}</p></article></div>
+      </el-tab-pane>
+      <el-tab-pane label="纠纷举证材料" name="evidences">
+        <div v-loading="disputeEvidences.loading.value" class="drawer-content"><el-alert v-if="disputeEvidences.error.value" :title="disputeEvidences.error.value" type="error" show-icon :closable="false" /><el-empty v-if="!disputeEvidences.loading.value && disputeEvidences.data.value?.length === 0" description="暂无举证材料" :image-size="48" /><article v-for="evidence in disputeEvidences.data.value || []" :key="evidence.id" class="evidence-record"><EvidencePhoto :path="evidence.photoUrl" label="纠纷举证照片" /><el-tag effect="plain">{{ evidence.photoSha256 }}</el-tag><p>{{ evidence.caption }}</p><small>{{ evidence.uploaderRole }} · {{ dateTime(evidence.createdAt) }}</small></article></div>
       </el-tab-pane>
       <el-tab-pane label="托管物件" name="custody">
         <div v-loading="custodyLoading && !custody" class="drawer-content">

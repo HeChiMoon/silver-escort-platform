@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { ref, watch } from 'vue'
 import type { OrderStatus, OrderSummary, PageResult } from '../api/models'
 import { orderApi } from '../api/services'

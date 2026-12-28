@@ -49,6 +49,25 @@ it('starts incremental paging without SSE and ignores results after cleanup', as
   expect(poll).toHaveBeenCalledTimes(2)
 })
 
+it('delivers ORDER_MESSAGE events', () => {
+  const source = Object.assign(new EventTarget(), { close: vi.fn() })
+  const message = vi.fn()
+  const stop = startProgressSync({ url: '/stream', cursor: 0, source: () => source, poll: vi.fn().mockResolvedValue(batch()), mode: vi.fn(), update: vi.fn(), message })
+  source.dispatchEvent(new MessageEvent('ORDER_MESSAGE', { data: JSON.stringify({ payload: { message: { id: 4 } } }) }))
+  expect(message).toHaveBeenCalledWith({ id: 4 })
+  stop()
+})
+
+it('awaits a stream resolver and falls back when ticket opening fails', async () => {
+  const source = Object.assign(new EventTarget(), { close: vi.fn() })
+  const resolveStreamUrl = vi.fn().mockRejectedValue(new Error('ticket failed'))
+  const poll = vi.fn().mockResolvedValue(batch())
+  startProgressSync({ url: '', cursor: 2, source: () => source, resolveStreamUrl, poll, mode: vi.fn(), update: vi.fn() })
+  await vi.advanceTimersByTimeAsync(0)
+  expect(resolveStreamUrl).toHaveBeenCalledOnce()
+  expect(poll).toHaveBeenCalledWith(2)
+})
+
 it('closes SSE on cleanup without starting a fallback', async () => {
   const source = new EventTarget()
   const close = vi.fn()

@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed } from 'vue'
 import type { MobileRole } from '../api/models'
 import { pinia, useSession } from '../stores/session'

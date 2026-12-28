@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import type { AuthTokenResponse, UserProfile } from '../types/admin'
+import { clearTicketCache } from '../utils/ticket-cache'
 
 interface Session {
   accessToken: string
@@ -34,6 +35,7 @@ export const useSessionStore = defineStore('session', () => {
   }
 
   function clear() {
+    clearTicketCache()
     clearTimeout(expiryTimer)
     session.value = null
     try { sessionStorage.removeItem(storageKey) } catch { return }
@@ -50,6 +52,7 @@ export const useSessionStore = defineStore('session', () => {
   function signIn(auth: AuthTokenResponse) {
     if (auth.user.role !== 'ADMIN' || !auth.user.enabled) throw new Error('仅启用的平台管理员可登录管理台')
     if (!auth.accessToken || !Number.isFinite(auth.expiresInSeconds) || auth.expiresInSeconds <= 0) throw new Error('登录凭证无效，请重试')
+    clearTicketCache()
     session.value = { accessToken: auth.accessToken, expiresAt: Date.now() + auth.expiresInSeconds * 1000, user: auth.user }
     scheduleExpiry()
     try { sessionStorage.setItem(storageKey, JSON.stringify(session.value)) } catch { return }

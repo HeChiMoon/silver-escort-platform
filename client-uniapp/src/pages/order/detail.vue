@@ -1,7 +1,7 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, ref, shallowRef } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
-import { streamUrl } from '../../api/http'
+import { apiOrigin, isWeixin, issueResourceTicket, resolveStreamUrl } from '../../api/http'
 import { forOrder } from '../../api/services'
 import type { CustodyItem, ExtraCharge, Milestone, OrderDetail, OrderStatus } from '../../api/models'
 import Screen from '../../components/Screen.vue'
@@ -9,6 +9,7 @@ import ProgressTimeline from '../../components/ProgressTimeline.vue'
 import CustodyPanel from '../../components/CustodyPanel.vue'
 import ChargePanel from '../../components/ChargePanel.vue'
 import OrderActions from '../../components/OrderActions.vue'
+import OrderMessagesPanel from '../../components/OrderMessagesPanel.vue'
 import { sessionFor } from '../../stores/session'
 import { activeOrder, dateTime, money, orderLabel } from '../../utils/catalog'
 import { errorText } from '../../utils/envelope'
@@ -22,6 +23,7 @@ const status = ref<OrderStatus>()
 const milestones = ref<Milestone[]>([])
 const items = ref<CustodyItem[]>([])
 const charges = ref<ExtraCharge[]>([])
+const messageRefreshKey = ref(0)
 const escort = ref(false)
 const error = ref('')
 const syncError = ref('')
@@ -87,6 +89,16 @@ async function refreshSupporting(epoch: number) {
   timer = setTimeout(() => { void refreshSupporting(epoch) }, 6000)
 }
 
+async function exportPdf() {
+  if (!orderId) return
+  try {
+    const result = await issueResourceTicket('EVIDENCE_PDF', String(orderId))
+    const url = `${apiOrigin()}/api/v1/orders/${orderId}/evidence-report.pdf?ticket=${encodeURIComponent(result.ticket)}`
+    if (!isWeixin()) { window.open(url, '_blank'); return }
+    uni.downloadFile({ url, success: file => { if (file.statusCode === 200) uni.openDocument({ filePath: file.tempFilePath, fileType: 'pdf' }) }, fail: () => notify('PDF 存证报告导出失败，请稍后重试') })
+  } catch (cause) { notify(errorText(cause)) }
+}
+
 function stop() {
   generation++
   clearTimeout(timer)
@@ -105,12 +117,13 @@ async function start() {
   if (!await refreshOrder(epoch) || epoch !== generation || !api.value || !order.value) return
   const source = browserEventSource()
   stopSync = startProgressSync({
-    url: source ? streamUrl(orderId) : '', cursor: milestones.value[milestones.value.length - 1]?.id ?? 0, source,
+    url: '', resolveStreamUrl: () => resolveStreamUrl(orderId), cursor: milestones.value[milestones.value.length - 1]?.id ?? 0, source,
     poll: api.value.incremental,
     mode: value => { mode.value = value },
     error: value => { syncError.value = value },
     custody: itemChanged,
     charge: chargeChanged,
+    message: () => { messageRefreshKey.value++ },
     update: value => {
       merge(value.milestones)
       const changed = value.status && value.status !== status.value
@@ -168,6 +181,8 @@ onUnload(stop)
         <text v-if="displayOrder.serviceNote" class="hint">预约备注：{{ displayOrder.serviceNote }}</text>
         <view class="fee-strip"><text>基础 {{ money(displayOrder.baseAmount) }} + 增项 {{ money(displayOrder.extraAmount) }} = 总计</text><text class="price">{{ money(displayOrder.totalAmount) }}</text></view>
       </view>
+      <button class="act soft wide" @click="exportPdf">导出 PDF 存证报告</button>
+      <OrderMessagesPanel :api="api" :status="displayOrder.status" :refresh-key="messageRefreshKey" />
       <ProgressTimeline :api="api" :escort="escort" :milestones="milestones" :status="displayOrder.status" :mode="mode" :sync-error="syncError" @checked="checked" />
       <view v-if="supportingError" class="notice warning">{{ supportingError }}</view>
       <CustodyPanel v-if="itemsReady" :api="api" :escort="escort" :active="active" :items="items" @changed="itemChanged" />

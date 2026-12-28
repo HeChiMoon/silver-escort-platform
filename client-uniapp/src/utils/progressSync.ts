@@ -2,14 +2,15 @@ import type { CustodyItem, ExtraCharge, IncrementalMilestones, Milestone, OrderS
 import { errorText } from './envelope'
 
 export type SyncMode = 'sse' | 'poll'
-export interface ProgressUpdate { status?: OrderStatus; milestones: Milestone[] }
+export interface ProgressUpdate { status?: OrderStatus; milestones: Milestone[]; message?: unknown }
+export type StreamResolver = () => Promise<string>
 interface Source extends Pick<EventTarget, 'addEventListener' | 'removeEventListener'> { close(): void }
 interface Options {
   cursor: number; url: string; source?: (url: string) => Source; poll: (afterId: number) => Promise<IncrementalMilestones>
   update: (value: ProgressUpdate) => void; mode: (mode: SyncMode) => void; error?: (message: string) => void
-  custody?: (item: CustodyItem) => void; charge?: (charge: ExtraCharge) => void
+  custody?: (item: CustodyItem) => void; charge?: (charge: ExtraCharge) => void; message?: (value: unknown) => void; resolveStreamUrl?: StreamResolver
 }
-const eventNames = ['ORDER_SNAPSHOT', 'ORDER_GRABBED', 'MILESTONE_RECORDED', 'ORDER_STATUS_CHANGED', 'ORDER_RATED', 'CUSTODY_EVENT', 'EXTRA_CHARGE_EVENT']
+const eventNames = ['ORDER_SNAPSHOT', 'ORDER_GRABBED', 'MILESTONE_RECORDED', 'ORDER_STATUS_CHANGED', 'ORDER_RATED', 'CUSTODY_EVENT', 'EXTRA_CHARGE_EVENT', 'ORDER_MESSAGE']
 
 export const browserEventSource = () => typeof window !== 'undefined' && typeof EventSource !== 'undefined'
   ? (url: string) => new EventSource(url)
@@ -23,11 +24,12 @@ export function startProgressSync(options: Options) {
 
   function receive(event: Event) {
     if (stopped) return
-    let payload: { status?: OrderStatus; orderStatus?: OrderStatus; milestone?: Milestone; milestones?: Milestone[]; item?: CustodyItem; charge?: ExtraCharge } | undefined
+    let payload: { status?: OrderStatus; orderStatus?: OrderStatus; milestone?: Milestone; milestones?: Milestone[]; item?: CustodyItem; charge?: ExtraCharge; message?: unknown } | undefined
     try { payload = JSON.parse((event as MessageEvent<string>).data).payload } catch { return }
     if (!payload) return
     if (event.type === 'CUSTODY_EVENT') { if (payload.item) options.custody?.(payload.item); return }
     if (event.type === 'EXTRA_CHARGE_EVENT') { if (payload.charge) options.charge?.(payload.charge); return }
+    if (event.type === 'ORDER_MESSAGE') { options.message?.(payload.message ?? payload); return }
     const milestones = payload.milestones ?? (payload.milestone ? [payload.milestone] : [])
     for (const milestone of milestones) cursor = Math.max(cursor, milestone.id)
     options.update({ status: payload.orderStatus ?? payload.status, milestones })
@@ -64,14 +66,20 @@ export function startProgressSync(options: Options) {
     timer = setTimeout(poll, 0)
   }
 
-  try {
-    if (options.source && options.url) {
-      source = options.source(options.url)
+  async function open() {
+    try {
+      const stream = options.resolveStreamUrl ? await options.resolveStreamUrl() : options.url
+      if (stopped) return
+      if (options.source && stream) {
+      source = options.source(stream)
       for (const name of eventNames) source.addEventListener(name, receive)
       source.addEventListener('error', startPolling)
       options.mode('sse')
-    } else startPolling()
-  } catch { startPolling() }
+      } else startPolling()
+    } catch { startPolling() }
+  }
+
+  void open()
 
   return () => {
     stopped = true

@@ -1,6 +1,6 @@
 import { pinia, useSession } from '../stores/session'
 import { ApiError, unwrap } from '../utils/envelope'
-import type { Upload } from './models'
+import type { ResourceTicket, ResourceType, Upload } from './models'
 
 const originKey = 'silver.apiOrigin'
 const configuredOrigin = import.meta.env.VITE_API_BASE_URL || ''
@@ -67,15 +67,40 @@ export function uploadPhoto(filePath: string): Promise<Upload> {
   }))
 }
 
-export function protectedPhoto(path?: string | null) {
-  const token = useSession(pinia).token
-  return path && token && /^\/api\/v1\/files\/[a-zA-Z0-9_.-]+$/.test(path) && !path.endsWith('/..') && !path.endsWith('/.')
-    ? `${apiOrigin()}${path}?token=${encodeURIComponent(token)}` : ''
+const ticketCache = new Map<string, { ticket: string; expiresAt: number }>()
+
+export function clearResourceTicketCache() {
+  ticketCache.clear()
 }
 
-export function streamUrl(orderId: number) {
+export async function issueResourceTicket(resourceType: ResourceType, resourceId: string) {
+  return request<ResourceTicket>('/api/v1/auth/resource-tickets', { method: 'POST', body: { resourceType, resourceId } })
+}
+
+function fileName(rawPath?: string | null) {
+  const match = rawPath?.match(/^\/api\/v1\/files\/([a-zA-Z0-9_.-]+)$/)
+  const name = match?.[1] || ''
+  if (!name || name === '.' || name === '..' || /^\.+$/.test(name) || name.includes('..') || /[/\\]/.test(name)) return ''
+  return name
+}
+
+export async function resolveProtectedPhoto(rawPath?: string | null): Promise<string> {
+  const name = fileName(rawPath)
   const token = useSession(pinia).token
   const origin = apiOrigin()
-  if (!token || (!origin && isWeixin())) return ''
-  return `${origin}/api/v1/orders/${orderId}/stream?token=${encodeURIComponent(token)}`
+  if (!name || !token || (!origin && isWeixin())) return ''
+  const key = `${token}:${name}`
+  const cached = ticketCache.get(key)
+  if (cached && cached.expiresAt > Date.now()) return `${origin}/api/v1/files/${name}?ticket=${encodeURIComponent(cached.ticket)}`
+  const result = await issueResourceTicket('FILE', name)
+  ticketCache.set(key, { ticket: result.ticket, expiresAt: Date.now() + Math.min(45000, result.expiresInSeconds * 1000) })
+  return `${origin}/api/v1/files/${name}?ticket=${encodeURIComponent(result.ticket)}`
+}
+
+export async function resolveStreamUrl(orderId: number): Promise<string> {
+  const token = useSession(pinia).token
+  const origin = apiOrigin()
+  if (isWeixin() || !token) return ''
+  const result = await issueResourceTicket('ORDER_STREAM', String(orderId))
+  return `${origin}/api/v1/orders/${orderId}/stream?ticket=${encodeURIComponent(result.ticket)}`
 }

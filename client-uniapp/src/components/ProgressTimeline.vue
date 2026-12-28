@@ -1,12 +1,12 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import type { Milestone, MilestoneType, OrderStatus, Upload } from '../api/models'
 import type { forOrder } from '../api/services'
-import { protectedPhoto } from '../api/http'
 import { dateTime, milestoneLabel, milestep } from '../utils/catalog'
 import type { SyncMode } from '../utils/progressSync'
 import { errorText } from '../utils/envelope'
 import PhotoField from './PhotoField.vue'
+import ProtectedImage from './ProtectedImage.vue'
 
 const props = defineProps<{ api: ReturnType<typeof forOrder>; escort: boolean; milestones: Milestone[]; status: OrderStatus; mode?: SyncMode; syncError: string }>()
 const emit = defineEmits<{ checked: [value: Milestone] }>()
@@ -40,7 +40,7 @@ async function checkIn() {
     <view v-for="row in milestones" :key="row.id" class="stack divider milestone-row"><text class="timeline-dot">✓</text>
       <view class="row spread"><text class="subheading">{{ milestoneLabel[row.milestoneType] }}</text><text>{{ dateTime(row.occurredAt) }}</text></view>
       <text v-if="row.actorDisplayName || row.remark" class="hint">{{ row.actorDisplayName }} {{ row.remark }}</text>
-      <image v-if="protectedPhoto(row.photoUrl)" :src="protectedPhoto(row.photoUrl)" class="photo" mode="aspectFit" />
+      <ProtectedImage :src="row.photoUrl" class="photo" mode="aspectFit" />
       <text v-if="row.photoSha256" class="hash">🔒 SHA-256 存证指纹：{{ row.photoSha256 }}</text>
     </view>
     <view v-if="escort && remaining.length" class="stack divider">

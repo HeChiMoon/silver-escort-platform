@@ -34,6 +34,5 @@ export async function scanCode() {
     : await scanImage()
   if (value === undefined) return undefined
   const code = value.trim()
-  if (!isCustodyCode(code)) throw new Error('扫码内容不是 6 位数字核销码')
   return code
 }

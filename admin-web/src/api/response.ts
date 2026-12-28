@@ -40,6 +40,9 @@ export function normalizeApiError(error: unknown): ApiError {
 }
 
 export function errorText(error: unknown): string {
-  const { message, traceId } = normalizeApiError(error)
+  const normalized = normalizeApiError(error)
+  const special: Record<number, string> = { 40103: '资源凭证无效、已过期或已使用，请重新获取', 42900: '请求过于频繁，请稍后重试', 42901: '核销码错误次数过多，操作已暂时锁定' }
+  const message = normalized.code ? special[normalized.code] || normalized.message : normalized.message
+  const { traceId } = normalized
   return traceId ? `${message}（追踪号：${traceId}）` : message
 }

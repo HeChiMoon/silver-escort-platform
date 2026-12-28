@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { compliance } from '../utils/catalog'
 import { useElderMode } from '../stores/elderMode'
 

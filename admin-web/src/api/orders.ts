@@ -1,6 +1,6 @@
 import type { OrderStatus, PageQuery, PageResponse } from '../types/common'
 import type { CustodyChainBlock, CustodyChainVerification, CustodyItem } from '../types/custody'
-import type { ArbitrateOrderRequest, ExtraCharge, OrderDetail, OrderSummary } from '../types/orders'
+import type { ArbitrateOrderRequest, ExtraCharge, OrderDetail, OrderMessage, OrderMessagePage, OrderDisputeEvidence, OrderSummary } from '../types/orders'
 import { get, post } from './client'
 
 export const listOrders = (query: PageQuery & { status?: OrderStatus }, signal?: AbortSignal) =>
@@ -20,6 +20,12 @@ export const custodyChain = (orderId: number, signal?: AbortSignal) =>
 
 export const verifyCustodyChain = (orderId: number, signal?: AbortSignal) =>
   get<CustodyChainVerification>(`/orders/${orderId}/custody-chain/verify`, undefined, signal)
+
+export const listOrderMessages = (orderId: number, afterId = 0, signal?: AbortSignal) =>
+  get<OrderMessagePage>(`/orders/${orderId}/messages`, { afterId }, signal)
+
+export const listDisputeEvidences = (orderId: number, signal?: AbortSignal) =>
+  get<OrderDisputeEvidence[]>(`/orders/${orderId}/dispute-evidences`, undefined, signal)
 
 export const arbitrateOrder = (orderId: number, data: ArbitrateOrderRequest) =>
   post<OrderDetail>(`/admin/orders/${orderId}/arbitrate`, data)

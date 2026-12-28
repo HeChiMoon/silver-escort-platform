@@ -1,12 +1,12 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import { reactive, ref } from 'vue'
 import type { ChargeStatus, ExtraCharge, Upload } from '../api/models'
 import type { forOrder } from '../api/services'
-import { protectedPhoto } from '../api/http'
 import { money } from '../utils/catalog'
 import { errorText } from '../utils/envelope'
 import { notify } from '../utils/ui'
 import PhotoField from './PhotoField.vue'
+import ProtectedImage from './ProtectedImage.vue'
 
 const props = defineProps<{ api: ReturnType<typeof forOrder>; escort: boolean; active: boolean; charges: ExtraCharge[] }>()
 const emit = defineEmits<{ changed: [value: ExtraCharge] }>()
@@ -53,7 +53,7 @@ function review(id: number, decision: 'approve' | 'reject') {
     <view v-for="charge in charges" :key="charge.id" class="stack divider">
       <view class="row spread"><text class="price">{{ money(charge.amount) }}</text><text class="pill">{{ charge.status === 'APPROVED' ? '✓ 已同意' : charge.status === 'REJECTED' ? '× 已拒绝' : '◷ 待确认' }}</text></view>
       <text>{{ charge.reason }}</text>
-      <image v-if="protectedPhoto(charge.evidencePhotoUrl)" :src="protectedPhoto(charge.evidencePhotoUrl)" class="photo" mode="aspectFit" />
+      <ProtectedImage :src="charge.evidencePhotoUrl" class="photo" mode="aspectFit" />
       <text v-if="charge.reviewRemark" class="hint">家属备注：{{ charge.reviewRemark }}</text>
       <view v-if="!escort && active && charge.status === 'PENDING'" class="stack">
         <label class="field">审批备注（选填）<input v-model="remarks[charge.id]" class="input" maxlength="500" /></label>

@@ -61,6 +61,12 @@ export interface IncrementalMilestones {
 }
 export interface Upload { fileName: string; url: string; sha256: string; contentType: string; size: number }
 export interface PhotoEvidence { photoUrl?: string; photoSha256?: string }
+export type ResourceType = 'ORDER_STREAM' | 'FILE' | 'EVIDENCE_PDF'
+export interface ResourceTicket { ticket: string; resourceType: ResourceType; resourceId: string; expiresInSeconds: number }
+export type OrderMessageType = 'CHECKLIST' | 'MEETUP' | 'TEXT'
+export interface OrderMessage { id: number; orderId: number; senderUserId: number; senderDisplayName?: string; messageType: OrderMessageType; content: string; createdAt: string }
+export interface OrderMessagePage { orderId: number; latestMessageId: number; messages: OrderMessage[] }
+export interface DisputeEvidence { id: number; orderId: number; photoUrl: string; photoSha256?: string; caption?: string; createdAt: string }
 export interface CustodyItem {
   id: number; orderId: number; itemType: CustodyType; itemName: string; description: Nil<string>; status: CustodyStatus
   handoverCode: Nil<string>; handoverCodeExpiresAt: Nil<string>; handoverPhotoUrl: Nil<string>; handoverPhotoSha256: Nil<string>

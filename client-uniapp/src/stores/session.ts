@@ -1,5 +1,6 @@
 import { createPinia, defineStore } from 'pinia'
 import type { AuthToken, MobileRole, UserProfile } from '../api/models'
+import { clearResourceTicketCache } from '../api/http'
 
 const key = 'silver.session'
 export const pinia = createPinia()
@@ -27,6 +28,7 @@ export const useSession = defineStore('session', {
       uni.reLaunch({ url: home(value.user.role) })
     },
     signOut() {
+      clearResourceTicketCache()
       this.token = ''
       this.user = null
       uni.removeStorageSync(key)

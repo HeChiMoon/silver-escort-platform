@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { arbitrateOrder } from '../api/orders'
+import { arbitrateOrder, listDisputeEvidences } from '../api/orders'
+import EvidencePhoto from './EvidencePhoto.vue'
 import { errorText } from '../api/response'
 import type { ArbitrateOrderRequest, OrderDetail } from '../types/orders'
 
@@ -9,6 +10,8 @@ const visible = defineModel<boolean>({ required: true })
 const props = defineProps<{ order: OrderDetail | null }>()
 const emit = defineEmits<{ saved: [orderId: number] }>()
 const saving = ref(false)
+const evidences = ref<Awaited<ReturnType<typeof listDisputeEvidences>>>([])
+const evidenceLoading = ref(false)
 const error = ref('')
 const form = reactive<ArbitrateOrderRequest>({ targetStatus: 'COMPLETED', resolution: '', forceClose: false })
 
@@ -16,6 +19,11 @@ watch(visible, (open) => {
   if (!open) return
   Object.assign(form, { targetStatus: 'COMPLETED', resolution: '', forceClose: false })
   error.value = ''
+  evidences.value = []
+  if (props.order) {
+    evidenceLoading.value = true
+    void listDisputeEvidences(props.order.orderId).then((rows) => { evidences.value = rows }).catch((cause) => { error.value = errorText(cause) }).finally(() => { evidenceLoading.value = false })
+  }
 })
 
 async function submit() {
@@ -44,6 +52,7 @@ async function submit() {
 <template>
   <el-dialog v-model="visible" title="订单纠纷仲裁" width="min(540px, 92vw)" append-to-body :close-on-click-modal="false" :close-on-press-escape="!saving" :show-close="!saving">
     <div v-if="order" class="record-summary"><strong>{{ order.orderNo }}</strong><span>纠纷原因：{{ order.disputeReason || '未填写' }}</span></div>
+    <section class="evidence-records" v-loading="evidenceLoading"><h3>纠纷举证材料</h3><el-empty v-if="!evidenceLoading && evidences.length === 0" description="暂无举证材料" :image-size="48" /><article v-for="evidence in evidences" :key="evidence.id" class="evidence-record"><EvidencePhoto :path="evidence.photoUrl" label="纠纷举证照片" /><el-tag effect="plain">{{ evidence.photoSha256 }}</el-tag><p>{{ evidence.caption }}</p><small>{{ evidence.uploaderRole }}</small></article></section>
     <el-form label-position="top" @submit.prevent="submit">
       <el-form-item label="仲裁目标状态" for="target-status" required>
         <el-select id="target-status" v-model="form.targetStatus" @change="form.forceClose = false"><el-option label="已完成" value="COMPLETED" /><el-option label="已取消" value="CANCELLED" /></el-select>
