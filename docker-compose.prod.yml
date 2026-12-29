@@ -1,0 +1,105 @@
+# Docs: https://github.com/HeChiMoon/silver-escort-platform/wiki/Code-Notes#stage5-docker
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    mem_limit: 420m
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?required}
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-silver_escort}
+      MYSQL_USER: ${MYSQL_USER:-silver_escort}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?required}
+      TZ: Asia/Shanghai
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --innodb-buffer-pool-size=128M --performance-schema=OFF --max-connections=60
+    volumes:
+      - sep_prod_mysql:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p\"$$MYSQL_ROOT_PASSWORD\" --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - sep_prod_net
+
+  redis:
+    image: redis:7.4-alpine
+    restart: unless-stopped
+    mem_limit: 64m
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?required}
+    command: redis-server --appendonly yes --maxmemory 48mb --maxmemory-policy allkeys-lru --requirepass ${REDIS_PASSWORD:?required}
+    volumes:
+      - sep_prod_redis:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli --no-auth-warning -a \"$$REDIS_PASSWORD\" ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - sep_prod_net
+
+  backend:
+    image: silver-escort-backend:prod
+    build:
+      context: ./backend
+      args:
+        BASE_REGISTRY: "${BASE_REGISTRY:-}"
+        APT_MIRROR: "${APT_MIRROR:-}"
+    restart: unless-stopped
+    mem_limit: 512m
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      SERVER_PORT: 8080
+      MYSQL_HOST: mysql
+      MYSQL_PORT: 3306
+      MYSQL_DATABASE: ${MYSQL_DATABASE:-silver_escort}
+      MYSQL_USER: ${MYSQL_USER:-silver_escort}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?required}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?required}
+      APP_REDIS_ENABLED: "true"
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?required}
+      APP_UPLOAD_DIR: /app/uploads
+      SWAGGER_ENABLED: ${SWAGGER_ENABLED:-false}
+      SPRING_FLYWAY_LOCATIONS: ${SPRING_FLYWAY_LOCATIONS:-classpath:db/migration}
+      WECHAT_APPID: ${WECHAT_APPID:-}
+      WECHAT_APPSECRET: ${WECHAT_APPSECRET:-}
+      WECHAT_MOCK_ENABLED: ${WECHAT_MOCK_ENABLED:-false}
+      JAVA_OPTS: ${JAVA_OPTS:--Xms128m -Xmx320m -XX:+UseSerialGC}
+    volumes:
+      - sep_prod_uploads:/app/uploads
+    networks:
+      - sep_prod_net
+
+  gateway:
+    image: silver-escort-gateway:prod
+    build:
+      context: .
+      dockerfile: deploy/nginx/Dockerfile
+      args:
+        BASE_REGISTRY: "${BASE_REGISTRY:-}"
+        VITE_ENABLE_DEMO: "${VITE_ENABLE_DEMO:-false}"
+    restart: unless-stopped
+    mem_limit: 64m
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${GATEWAY_BIND_IP:-0.0.0.0}:${GATEWAY_PORT:-18088}:80"
+    networks:
+      - sep_prod_net
+
+networks:
+  sep_prod_net:
+    name: sep_prod_net
+    driver: bridge
+
+volumes:
+  sep_prod_mysql:
+  sep_prod_redis:
+  sep_prod_uploads:

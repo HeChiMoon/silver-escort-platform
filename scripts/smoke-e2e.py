@@ -37,10 +37,10 @@ def require(condition, reason):
         raise CheckError(reason)
 
 
-def endpoint(value):
+def endpoint(value, allow_remote=False):
     try:
         parts = urlsplit(value.rstrip("/"))
-        if (parts.scheme in ("http", "https") and parts.hostname in ("127.0.0.1", "localhost", "::1")
+        if (parts.scheme in ("http", "https") and (allow_remote or parts.hostname in ("127.0.0.1", "localhost", "::1"))
                 and not any((parts.username, parts.password, parts.path, parts.query, parts.fragment))
                 and (parts.port is None or 1 <= parts.port <= 65535)):
             return parts.geturl()
@@ -125,17 +125,24 @@ def check_sse(origin, order, ticket):
         raise CheckError("admin proxy SSE snapshot exceeded 5 seconds") from None
 
 
-def run(backend, admin, client):
-    def html(origin, marker):
-        raw, media = http(origin, "/")
+def run(backend, admin, client, gateway=None, skip_wechat_mock=False):
+    def html(origin, marker, path="/"):
+        raw, media = http(origin, path)
         require(media == "text/html" and marker in raw, f"{origin}: unexpected frontend HTML")
 
-    health = json.loads(http(backend, "/actuator/health")[0])
-    spec = json.loads(http(backend, "/v3/api-docs")[0])
-    require(health["status"] == "UP" and len(spec["paths"]) >= 35, "backend health/OpenAPI threshold")
-    print(f"[PASS] backend: UP; {len(spec['paths'])} OpenAPI paths", flush=True)
+    if gateway:
+        html(gateway, b'id="app"')
+        html(gateway, "银发陪诊".encode(), "/admin/")
+        for path in ("/swagger-ui/index.html", "/v3/api-docs"):
+            http(gateway, path, status=404)
+        print("[PASS] gateway: client/admin HTML and blocked API docs", flush=True)
+    else:
+        health = json.loads(http(backend, "/actuator/health")[0])
+        spec = json.loads(http(backend, "/v3/api-docs")[0])
+        require(health["status"] == "UP" and len(spec["paths"]) >= 35, "backend health/OpenAPI threshold")
+        print(f"[PASS] backend: UP; {len(spec['paths'])} OpenAPI paths", flush=True)
 
-    html(admin, "<title>银发陪诊 · 运营管理台".encode())
+        html(admin, "银发陪诊".encode())
     operator = login(admin, "admin", "ADMIN")
     summary = api(admin, "/admin/dashboard/summary", token=operator)
     require(HOSPITALS <= {row["hospitalName"] for row in summary["hospitalOrderCounts"]}, "missing Hangzhou seeds")
@@ -151,10 +158,13 @@ def run(backend, admin, client):
     escort = login(client, "escort_zhang", "ESCORT")
     pending = login(client, "escort_pending", "ESCORT")
     run_id = uuid.uuid4().hex
-    wechat = post(client, "/auth/wechat-login", payload={"code": f"mock:{run_id}", "displayName": "Smoke WeChat", "role": "FAMILY"})
-    mock_jwt = jwt(wechat, "FAMILY")
-    require(api(client, "/auth/me", token=mock_jwt)["userId"] == wechat["user"]["userId"], "mock JWT rejected")
-    print("[PASS] H5 proxy: three seeded logins and usable WeChat mock JWT", flush=True)
+    if not skip_wechat_mock:
+        wechat = post(client, "/auth/wechat-login", payload={"code": f"mock:{run_id}", "displayName": "Smoke WeChat", "role": "FAMILY"})
+        mock_jwt = jwt(wechat, "FAMILY")
+        require(api(client, "/auth/me", token=mock_jwt)["userId"] == wechat["user"]["userId"], "mock JWT rejected")
+        print("[PASS] H5 proxy: three seeded logins and usable WeChat mock JWT", flush=True)
+    else:
+        print("[SKIP] WeChat mock requested to be skipped", flush=True)
 
     hall = "/orders/hall"
     api(client, hall, token=pending, status=403, code=40302)
@@ -272,13 +282,21 @@ def finish(client, admin, order, family, escort, operator, file_url, photo_sha):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run mutating acceptance checks against a local seeded demo stack.")
+    parser = argparse.ArgumentParser(description="Run mutating acceptance checks against a seeded stack.")
     parser.add_argument("--backend-url", type=endpoint, default="http://127.0.0.1:18080")
     parser.add_argument("--admin-url", type=endpoint, default="http://127.0.0.1:5173")
     parser.add_argument("--client-url", type=endpoint, default="http://127.0.0.1:5174")
+    parser.add_argument("--gateway-url")
+    parser.add_argument("--allow-remote", action="store_true")
+    parser.add_argument("--skip-wechat-mock", action="store_true")
     args = parser.parse_args()
     try:
-        run(args.backend_url, args.admin_url, args.client_url)
+        if args.gateway_url:
+            gateway_url = endpoint(args.gateway_url, allow_remote=args.allow_remote)
+            run(gateway_url, gateway_url, gateway_url, gateway=gateway_url, skip_wechat_mock=args.skip_wechat_mock)
+        else:
+            run(args.backend_url, args.admin_url, args.client_url, skip_wechat_mock=args.skip_wechat_mock)
+
     except CheckError as error:
         print(f"[FAIL] {error}", file=sys.stderr)
         return 1

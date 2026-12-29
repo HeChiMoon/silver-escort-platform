@@ -97,3 +97,12 @@
 |---|---|---|
 | **阶段 4A（后端底座与契约升级）** | Flyway `V3`、`EphemeralStore`（Redis + 内存降级）、防刷限流、`ResourceTicketService` 与下线 `?token=`、中文 PDF 存证报告导出、`order_messages` 与 `order_dispute_evidences` API | `mvn -f backend/pom.xml clean test` 全绿（新增限流、短 Ticket 一次性消费/防串单、PDF 魔数与文本校验、留言/纠纷举证 IDOR 单测）；变异验证击杀关键安全守卫；L2 跨厂商双审（DeepSeek + Codex 只读）0 个 P0/P1；真机 Docker MySQL 8 + Redis 冒烟通过 |
 | **阶段 4B（前端双端全量接入与验收）** | `admin-web`（切短 Ticket、PDF 一键下载、纠纷举证图仲裁对照）+ `client-uniapp`（切短 Ticket、二维码生成与扫码解析、行前清单/集合沟通、纠纷附图、PDF 导出、微信开发者工具测试号配置指引）+ 更新 `scripts/smoke-e2e.py` | `admin-web` 与 `client-uniapp` 类型检查、Vitest、`build:h5` 与 `build:mp-weixin` 全绿；`scripts/smoke-e2e.py` 真机全链路（含短 Ticket 与 PDF 导出）退出码 `0`；DeepSeek 复审 0 个 P0/P1；全仓 `verify-gates.py` 零告警 |
+
+# ADR-003：阶段 5 全栈 Docker 化与统一网关
+
+- 状态：已落地
+- 决策：用 Docker Compose 统一编排 MySQL、Redis、Spring Boot、H5 和管理台；MySQL、Redis、backend 只加入私有网络，不暴露宿主端口。
+- 决策：用 Nginx 作为唯一入口，`/` 提供 H5，`/admin/` 提供管理台，`/api/` 反代后端，并为订单 SSE 关闭代理缓冲和缓存。
+- 决策：生产默认关闭 Swagger、微信 Mock 和演示快捷入口；云端在线演示通过显式环境变量开启，避免演示能力泄漏到严格生产构建。
+- 决策：2C2G 约束通过 Compose 内存上限、SerialGC、MySQL 缩小 buffer pool、Redis 48 MB maxmemory 和镜像本地构建/SSH 流式导入策略落实。
+- 验收：CI 并行执行后端测试、双前端类型检查/测试/构建、门禁校验和 Compose 配置校验；`scripts/smoke-e2e.py --gateway-url` 覆盖网关静态资源、安全路由、SSE、Ticket、PDF、存证链和订单闭环。

@@ -1,0 +1,12 @@
+.git
+backend
+docs
+.agents
+multi-agent
+scripts
+**/node_modules
+**/dist
+.env
+.env.*
+project.config.json
+*.log

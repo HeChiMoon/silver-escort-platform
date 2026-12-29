@@ -19,6 +19,7 @@ const showOrigin = ref(isWeixin() && !apiOrigin())
 const origin = ref(apiOrigin())
 const error = ref('')
 const busy = ref(false)
+const demoEnabled = import.meta.env.DEV || import.meta.env.VITE_ENABLE_DEMO === 'true'
 const demos = [{ username: 'family_hangzhou', label: '杭州家属' }, { username: 'escort_zhang', label: '已认证陪诊员' }, { username: 'escort_pending', label: '待审陪诊员' }]
 
 onShow(() => {
@@ -83,6 +84,6 @@ async function submit(wechat = false) {
       <view v-if="error" class="notice warning">⚠️ {{ error }}</view>
     </view>
     <view class="panel stack wechat-card"><text class="subheading">微信一键登录</text><text class="hint">{{ isWeixin() ? '使用微信授权快速进入服务' : 'H5 环境使用演示登录流程' }}</text><button class="act wide" :disabled="busy" @click="role = 'FAMILY'; submit(true)">◉ 微信一键登录</button><view class="grid"><button class="act soft" :disabled="busy" @click="role = 'FAMILY'; submit(true)">家属入口</button><button class="act soft" :disabled="busy" @click="role = 'ESCORT'; submit(true)">陪诊员入口</button></view></view>
-    <view class="panel stack"><text class="subheading">杭州演示入口</text><view class="row demo-pills"><button v-for="demo in demos" :key="demo.username" class="pill-button" :disabled="busy" @click="fill(demo.username)">{{ demo.label }}</button></view><button class="act quiet" @click="showOrigin = !showOrigin">{{ showOrigin ? '收起 API 地址设置' : '高级：设置 API 地址' }}</button><label v-if="showOrigin" class="field">API 服务地址<input v-model="origin" class="input" placeholder="留空使用默认设置" /></label></view>
+    <view class="panel stack"><template v-if="demoEnabled"><text class="subheading">杭州演示入口</text><view class="row demo-pills"><button v-for="demo in demos" :key="demo.username" class="pill-button" :disabled="busy" @click="fill(demo.username)">{{ demo.label }}</button></view></template><button class="act quiet" @click="showOrigin = !showOrigin">{{ showOrigin ? '收起 API 地址设置' : '高级：设置 API 地址' }}</button><label v-if="showOrigin" class="field">API 服务地址<input v-model="origin" class="input" placeholder="留空使用默认设置" /></label></view>
   </Screen>
 </template>

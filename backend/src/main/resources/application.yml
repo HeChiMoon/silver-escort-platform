@@ -1,3 +1,9 @@
+springdoc:
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:true}
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:true}
+
 server:
   port: ${SERVER_PORT:8080}
 
@@ -11,13 +17,13 @@ spring:
   application:
     name: silver-escort-backend
   datasource:
-    url: jdbc:mysql://127.0.0.1:${MYSQL_PORT:3307}/${MYSQL_DATABASE:silver_escort}?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
+    url: jdbc:mysql://${MYSQL_HOST:127.0.0.1}:${MYSQL_PORT:3307}/${MYSQL_DATABASE:silver_escort}?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
     username: ${MYSQL_USER:silver_escort}
     password: ${MYSQL_PASSWORD:change_me_local_app_pwd}
     driver-class-name: com.mysql.cj.jdbc.Driver
   flyway:
     enabled: true
-    locations: classpath:db/migration,classpath:db/seed
+    locations: ${SPRING_FLYWAY_LOCATIONS:classpath:db/migration,classpath:db/seed}
     baseline-on-migrate: true
     encoding: UTF-8
   servlet:

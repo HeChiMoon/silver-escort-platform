@@ -36,15 +36,16 @@ silver-escort-platform/
 - Docker（MySQL 8.0 映射本地 `127.0.0.1:3307`，Redis 7.4 映射 `127.0.0.1:6379`；离线单测使用 H2 MySQL 兼容模式 + Flyway）
 - Node.js `v24.11.1` + Python `3.11.9`
 
-## 四阶段交付
+## 五阶段交付
 
 | 阶段 | 交付 |
-| --- | --- |
+|---|---|
 | 1 · 后端核心 | 订单、资质、物件托管、增项、巡检和审计；Flyway 迁移、集成测试（38/38）、4/4 变异击杀与 L2 审查。 |
 | 2 · 前端双端 | Vue 管理台与 uni-app 家属/陪诊员端，共用统一 API；H5、微信小程序构建与适老关怀大字模式。 |
 | 3 · 演示与验收 | Windows 一键启停、真实 HTTP/SSE 验收脚本、七幕演示走查与面试深挖文档。 |
 | 4A · 安全与产品深化（后端） | Flyway `V3`（13 张表）、Redis + JVM 内存降级 `EphemeralStore`、防暴破限流（`42900`/`42901`）、单资源短票据（移除 `?token=`）、PDFBox 3.0.3 中文存证报告、行前留言与纠纷举证 API（41/41 离线测试 + L2 双审）。 |
 | 4B · 双端接入与全链路验收 | `admin-web` 与 `client-uniapp` 全面迁移短票据、PDF 导出、`sep:custody:v1` 二维码核销、留言协同与纠纷举证图；Vitest 12/12 + 29/29、H5/`mp-weixin` 构建与真实三端 43 路径 E2E 全绿。 |
+| 阶段 5 | 全栈 Docker 化、统一 Nginx 网关、2C2G 云端加固、CI 与部署文档 |
 
 阅读：[架构决策](docs/architecture-decisions.md) · [演示走查](docs/demo-walkthrough.md) · [面试深挖](docs/interview-qa.md)
 
@@ -94,3 +95,13 @@ python -B .agents/scripts/verify-gates.py --mode cli --workspace "." --check-pat
 - [Wiki 首页](https://github.com/HeChiMoon/silver-escort-platform/wiki/Home)
 - [Rules-Guide](https://github.com/HeChiMoon/silver-escort-platform/wiki/Rules-Guide)
 - [Code-Notes](https://github.com/HeChiMoon/silver-escort-platform/wiki/Code-Notes)
+
+## Docker 生产部署
+
+Stage 5 provides a full-stack production Compose deployment with a private MySQL/Redis/backend network and a unified Nginx gateway:
+
+```sh
+docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build
+```
+
+Start from `.env.prod.example`, choose strict-production or cloud-demo switches, and follow the [10-minute deployment guide](docs/deployment.md). The gateway serves the client at `/`, the admin console at `/admin/`, and keeps Swagger routes private.
