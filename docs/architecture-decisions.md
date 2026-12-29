@@ -41,7 +41,7 @@
 # ADR-002：阶段 4 产品深化与生产级安全加固架构决策
 
 > 日期：2026-12-28  
-> 状态：待审阅（基于阶段 1–3 基线 `c5b4e74`）  
+> 状态：已落地（阶段 4A 提交 `d346f9f`，阶段 4B 提交 `bc66890`）
 > 前置约束：暂未申请正式微信小程序 AppID（本地/微信开发者工具测试号联调优先）；保留 `ai_agent_healthcare_research` worktree 不清理；不触碰临床诊断/处方/代挂号合规红线。
 
 ## 1. 生产安全与防刷加固（Redis + 内存降级 + 短 Ticket 彻底替代 URL `?token=`）
@@ -68,7 +68,7 @@
 
 ## 2. 纯 Java 中文 PDF 医疗物件存证与履约报告
 
-- **技术选型**：后端引入纯 Java PDF 生成库（`OpenPDF` 2.x 或 `Apache PDFBox` 3.x），搭配开源无版权争议精简中文字体（或受控字体回退策略），彻底避免无头浏览器依赖与 Linux/Windows 跨平台中文乱码。
+- **技术选型**：`EvidencePdfService` 使用 `Apache PDFBox 3.0.3` 纯 Java 生成中文报告，由 `EvidencePdfController` 提供导出接口，避免无头浏览器依赖与额外 Chromium 部署开销。
 - **下载接口**：`GET /api/v1/orders/{orderId}/evidence-report.pdf`（支持 `Authorization: Bearer` 或 `EVIDENCE_PDF` 短 Ticket；严格校验 `OrderAccessHelper.requireOrderAccessible`，返回 `Content-Type: application/pdf`、`Content-Disposition: attachment; filename="escort-evidence-<orderNo>.pdf"`、`X-Content-Type-Options: nosniff`，并写入 `audit_logs` 动作 `EVIDENCE_PDF_EXPORTED`）。
 - **报告版式内容**：
   1. 平台合规定位页眉与唯一报告编号、生成时间戳（`Asia/Shanghai`）；
