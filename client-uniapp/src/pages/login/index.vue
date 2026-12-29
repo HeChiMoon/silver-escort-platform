@@ -15,13 +15,17 @@ const password = ref('')
 const displayName = ref('')
 const phone = ref('')
 const role = ref<MobileRole>('FAMILY')
-const showOrigin = ref(false)
+const showOrigin = ref(isWeixin() && !apiOrigin())
 const origin = ref(apiOrigin())
 const error = ref('')
 const busy = ref(false)
 const demos = [{ username: 'family_hangzhou', label: '杭州家属' }, { username: 'escort_zhang', label: '已认证陪诊员' }, { username: 'escort_pending', label: '待审陪诊员' }]
 
 onShow(() => {
+  if (isWeixin() && !apiOrigin()) {
+    showOrigin.value = true
+    origin.value = apiOrigin()
+  }
   session.restore()
   const current = session.user?.role
   if (session.token && (current === 'FAMILY' || current === 'ESCORT')) uni.reLaunch({ url: home(current) })

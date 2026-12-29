@@ -5,7 +5,8 @@ param(
     [ValidateRange(1,65535)][int]$AdminPort = 5173,
     [ValidateRange(1,65535)][int]$ClientPort = 5174,
     [switch]$SkipBuild,
-    [switch]$Stop
+    [switch]$Stop,
+    [switch]$BindLan
 )
 
 Set-StrictMode -Version Latest
@@ -58,6 +59,31 @@ function Wait-Http([string]$Url, [Diagnostics.Process]$Process, [int]$Seconds) {
         Start-Sleep -Milliseconds 500
     }
     throw "Timed out waiting for $Url; check backend/target/demo-*.log."
+}
+
+function Get-PrivateLanIp {
+    $candidates = foreach ($adapter in [Net.NetworkInformation.NetworkInterface]::GetAllNetworkInterfaces()) {
+        if ($adapter.OperationalStatus -ne 'Up' -or $adapter.NetworkInterfaceType -in @('Loopback', 'Tunnel') -or
+            "$($adapter.Name) $($adapter.Description)" -match 'vEthernet|WSL|Hyper-V|VirtualBox|VMware|Docker|Loopback|Tailscale|ZeroTier') { continue }
+        $properties = $adapter.GetIPProperties()
+        $hasGateway = @($properties.GatewayAddresses | Where-Object {
+            $_.Address.AddressFamily -eq 'InterNetwork' -and -not $_.Address.Equals([Net.IPAddress]::Any)
+        }).Count -gt 0
+        foreach ($unicast in $properties.UnicastAddresses) {
+            if ($unicast.Address.AddressFamily -ne 'InterNetwork') { continue }
+            $ip = $unicast.Address.ToString()
+            $rank = switch -Regex ($ip) {
+                '^192\.168\.' { 0; break }
+                '^10\.' { 1; break }
+                '^172\.(1[6-9]|2[0-9]|3[01])\.' { 2; break }
+            }
+            if ($null -eq $rank) { continue }
+            if (-not $hasGateway) { $rank += 3 }
+            [pscustomobject]@{ Address = $ip; Rank = $rank }
+        }
+    }
+    if (-not $candidates) { return $null }
+    $candidates | Sort-Object Rank, Address | Select-Object -First 1 -ExpandProperty Address
 }
 
 function Start-DemoProcess([string]$Name, [string]$Program, [string[]]$Arguments, [string]$Directory) {
@@ -145,8 +171,9 @@ try {
         }
     }
 
+    $backendAddress = if ($BindLan) { '0.0.0.0' } else { '127.0.0.1' }
     try {
-        $java = Start-DemoProcess 'backend' 'java.exe' @('-jar', $jar, "--server.port=$BackendPort", '--server.address=127.0.0.1', '--app.upload.dir=./backend/uploads') $root
+        $java = Start-DemoProcess 'backend' 'java.exe' @('-jar', $jar, "--server.port=$BackendPort", "--server.address=$backendAddress", '--app.upload.dir=./backend/uploads') $root
         Wait-Http "$backendUrl/actuator/health" $java 90
         $admin = Start-DemoProcess 'admin' 'node.exe' @('node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', "$AdminPort", '--strictPort') (Join-Path $root 'admin-web')
         $client = Start-DemoProcess 'client' 'node.exe' @('node_modules/@dcloudio/vite-plugin-uni/bin/uni.js', '--host', '127.0.0.1', '--port', "$ClientPort", '--strictPort') (Join-Path $root 'client-uniapp')
@@ -163,6 +190,16 @@ try {
         [pscustomobject]@{ Service = 'client-uniapp H5'; URL = $clientUrl }
         [pscustomobject]@{ Service = 'Swagger UI'; URL = "$backendUrl/swagger-ui/index.html" }
     ) | Format-Table -AutoSize
+    if ($BindLan) {
+        $lanIp = Get-PrivateLanIp
+        if ($lanIp) { Write-Host "LAN API (for phone mp-weixin): http://${lanIp}:$BackendPort" }
+        $domainCheckSetting = -join [char[]]@(0x4E0D, 0x6821, 0x9A8C, 0x5408, 0x6CD5, 0x57DF, 0x540D)
+        Write-Host "Tip: Enable '$domainCheckSetting' in WeChat DevTools and allow inbound TCP $BackendPort on the Windows Firewall Private profile."
+        $realLogin = $envValues.ContainsKey('WECHAT_APPID') -and -not [string]::IsNullOrWhiteSpace($envValues['WECHAT_APPID']) -and
+            $envValues.ContainsKey('WECHAT_APPSECRET') -and -not [string]::IsNullOrWhiteSpace($envValues['WECHAT_APPSECRET'])
+        $loginMode = if ($realLogin) { 'REAL code2Session' } else { 'MOCK' }
+        Write-Host "WeChat Login Mode: $loginMode"
+    }
     Write-Host 'Local Hangzhou demo: admin / family_hangzhou / escort_zhang / escort_pending'
     Write-Host 'Seeded demo password for all four accounts: Silver@2026'
 } finally {
